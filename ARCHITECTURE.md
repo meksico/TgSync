@@ -1,4 +1,4 @@
-# TgSync Architecture (`v1.1.0`)
+# TgSync Architecture (`v1.1.1`)
 
 ## 1. Architectural Principles
 
@@ -13,7 +13,7 @@
 
 | Layer | File(s) | Responsibility |
 | :--- | :--- | :--- |
-| **CLI & Setup** | [bin/tgsync.mjs](bin/tgsync.mjs) | Interactive setup (`setup`, `setup-topics`), hook installation, `status`, `simulate`, `simulate-stream`, `topics`, `allowlist` |
+| **CLI & Setup** | [bin/tgsync.mjs](bin/tgsync.mjs) | Interactive setup (`setup`, `setup-topics`), hook installation, `status`, `capture-runtime`, `daemon`, `simulate`, `simulate-stream`, `topics`, `allowlist` |
 | **Hook Entrypoint** | [src/hook.mjs](src/hook.mjs) | `--event` router, strict `stdout` guard, signal safety, error isolation |
 | **Config & State** | [src/config.mjs](src/config.mjs), [config.default.json](config.default.json) | `.env` + JSON config merging, `stream` & `routing` validation, session/permanent grant persistence |
 | **Policy Engine** | [src/policy.mjs](src/policy.mjs) | Evaluates `PreToolUse` calls for sandbox bypass, daemons, destructive commands, outside-workspace access, and sensitive files |

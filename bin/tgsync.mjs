@@ -5,6 +5,7 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import readline from 'node:readline/promises';
 import {
+  DAEMON_PID_FILE,
   ENV_FILE,
   GLOBAL_HOOKS_FILE,
   GRANTS_FILE,
@@ -31,9 +32,14 @@ import {
   resolveHooksTarget,
   uninstallHook,
 } from '../src/installer.mjs';
+import { createConversationClient } from '../src/antigravity.mjs';
 import { clearTopicsState, loadTopicsState } from '../src/routing.mjs';
 import { runDaemon } from '../src/daemon.mjs';
-import { loadRuntimeState } from '../src/runtime.mjs';
+import {
+  captureRuntimeFromEnv,
+  loadRuntimeState,
+  readDaemonStatus,
+} from '../src/runtime.mjs';
 import { createTelegramClient } from '../src/telegram.mjs';
 
 function printHelp() {
@@ -54,6 +60,7 @@ Commands:
   simulate-stream               Simulate SessionStart, PreInvocation, PostToolUse & Stop mirroring to Telegram
   topics [list|setup|clear]     View project topics, configure a Forum Group/Threaded chat, or clear topic cache
   daemon                        Start two-way Telegram daemon routing Topic prompts into Antigravity
+  capture-runtime [--workspace] Capture Antigravity LS address, token & project ID from current shell into .state/runtime.json
   allowlist [--clear]           Inspect or clear session/permanent grants
 `);
 }
@@ -466,9 +473,33 @@ async function runStatus() {
 
   const runtimeState = loadRuntimeState(RUNTIME_FILE);
   const mappedProjects = Object.keys(runtimeState.projects ?? {}).length;
+  let lsStatusText = '⏳ Not captured yet (run `npm run capture-runtime` from an Antigravity shell)';
+  if (runtimeState.lsAddress && runtimeState.csrfToken) {
+    try {
+      const agClient = createConversationClient({
+        lsAddress: runtimeState.lsAddress,
+        csrfToken: runtimeState.csrfToken,
+      });
+      await agClient.listConversations({ pageSize: 1 });
+      lsStatusText = `✅ Captured & reachable (${runtimeState.lsAddress})`;
+    } catch (err) {
+      lsStatusText = `⚠️ Captured (${runtimeState.lsAddress}) — unreachable (${err.message}); re-run \`npm run capture-runtime\``;
+    }
+  } else if (process.env.ANTIGRAVITY_LS_ADDRESS) {
+    lsStatusText = `⏳ Not saved yet (env available: ${process.env.ANTIGRAVITY_LS_ADDRESS} — run \`npm run capture-runtime\`)`;
+  }
   console.log(
-    `Antigravity LS : ${runtimeState.lsAddress ? `✅ Captured (${runtimeState.lsAddress})` : '⏳ Not captured yet'} ` +
+    `Antigravity LS : ${lsStatusText} ` +
     `(mappedProjects: ${mappedProjects}, daemonModel: ${cfg.daemon?.defaultModel ?? 'flash'})`
+  );
+
+  const daemonStatus = readDaemonStatus(DAEMON_PID_FILE);
+  console.log(
+    `Two-Way Daemon : ${
+      daemonStatus.running
+        ? `✅ Running (PID ${daemonStatus.pid}, model: ${daemonStatus.model || cfg.daemon?.defaultModel || 'flash'})`
+        : '⏸ Not running (start with `npm run daemon`)'
+    }`
   );
 
   if (cfg.botToken) {
@@ -640,6 +671,58 @@ async function runTopics(subcommand = 'list') {
   }
 }
 
+async function runCaptureRuntime(args = []) {
+  const cfg = loadConfig();
+  const ws = parseWorkspaceFlag(args) || process.cwd();
+  const skipVerify = args.includes('--no-verify');
+
+  const existing = loadRuntimeState(RUNTIME_FILE);
+  const hasMappedProjects = Object.keys(existing.projects ?? {}).length > 0;
+
+  const result = await captureRuntimeFromEnv({
+    env: process.env,
+    workspacePath: ws,
+    chatId: !hasMappedProjects && cfg.chatId ? cfg.chatId : '',
+    messageThreadId: cfg.routing?.defaultThreadId ?? null,
+    stateDir: cfg.stateDir,
+  });
+
+  if (!result.captured) {
+    if (result.reason === 'missing_env') {
+      console.error('❌ ANTIGRAVITY_LS_ADDRESS or ANTIGRAVITY_CSRF_TOKEN is not set in this shell.');
+      console.error('   Run `npm run capture-runtime` from an Antigravity agent shell command.');
+    } else if (result.reason === 'non_loopback') {
+      console.error(`❌ Refusing non-loopback ANTIGRAVITY_LS_ADDRESS: ${result.lsAddress}`);
+    } else {
+      console.error(`❌ Failed to capture runtime (${result.reason}).`);
+    }
+    process.exitCode = 1;
+    return;
+  }
+
+  console.log(`✅ Captured Antigravity LS runtime into ${RUNTIME_FILE}`);
+  console.log(`   LS Address      : ${result.lsAddress}`);
+  console.log(`   Project ID      : ${result.projectId || '(none)'}`);
+  console.log(`   Workspace       : ${result.workspacePath || '(none)'}`);
+  console.log(`   Mapped Projects : ${result.mappedProjects}`);
+
+  if (!skipVerify) {
+    try {
+      const state = loadRuntimeState(RUNTIME_FILE);
+      const agClient = createConversationClient({
+        lsAddress: state.lsAddress,
+        csrfToken: state.csrfToken,
+      });
+      const res = await agClient.listConversations({ pageSize: 1 });
+      const count = Array.isArray(res?.conversations) ? res.conversations.length : 0;
+      console.log(`   LS Connectivity : ✅ Reachable (ListConversations ok, sample=${count})`);
+    } catch (err) {
+      console.error(`   LS Connectivity : ⚠️ Failed (${err.message})`);
+      process.exitCode = 1;
+    }
+  }
+}
+
 function parseWorkspaceFlag(args) {
   const idx = args.indexOf('--workspace');
   if (idx !== -1) {
@@ -708,6 +791,10 @@ async function main() {
       await runDaemon(cfg);
       break;
     }
+
+    case 'capture-runtime':
+      await runCaptureRuntime(args);
+      break;
 
     case 'allowlist': {
       if (args.includes('--clear')) {

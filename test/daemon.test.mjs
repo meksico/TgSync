@@ -5,11 +5,15 @@ import os from 'node:os';
 import path from 'node:path';
 import { createConversationClient, isLoopbackAddress } from '../src/antigravity.mjs';
 import { processUpdates } from '../src/broker.mjs';
-import { handleIncomingPromptMessage, makePromptTitle } from '../src/daemon.mjs';
+import { handleIncomingPromptMessage, makePromptTitle, runDaemon } from '../src/daemon.mjs';
 import {
+  captureRuntimeFromEnv,
   loadRuntimeState,
+  readDaemonStatus,
   recordAntigravityRuntime,
+  removeDaemonPid,
   resolveProjectForTelegramMessage,
+  writeDaemonPid,
 } from '../src/runtime.mjs';
 
 test('isLoopbackAddress allows loopback hosts and rejects remote hosts', () => {
@@ -262,6 +266,181 @@ test('processUpdates marks confirmation-card reply update_id as handled so daemo
     const resolution = JSON.parse(fs.readFileSync(path.join(responsesDir, 'req123.json'), 'utf8'));
     assert.equal(resolution.outcome, 'deny');
     assert.equal(resolution.customReason, 'Use pnpm instead');
+  } finally {
+    fs.rmSync(tmpState, { recursive: true, force: true });
+  }
+});
+
+test('captureRuntimeFromEnv backfills hook-recorded projects and subsequent hooks inherit projectId', async () => {
+  const tmpState = fs.mkdtempSync(path.join(os.tmpdir(), 'tgsync-capture-'));
+  try {
+    // 1. Hook runs first without ANTIGRAVITY_LS_ADDRESS / CSRF_TOKEN / PROJECT_ID (real Antigravity hook behavior)
+    await recordAntigravityRuntime({
+      payload: { conversationId: 'conv-hook-1', workspacePaths: ['/home/dev/projects/TgSync'] },
+      target: { chatId: '-5451648606', messageThreadId: null },
+      env: {},
+      stateDir: tmpState,
+    });
+
+    let before = loadRuntimeState(path.join(tmpState, 'runtime.json'));
+    assert.equal(before.lsAddress, '');
+    assert.equal(before.projects['-5451648606::root'].projectId, '');
+
+    // 2. Rejects missing env & non-loopback addresses
+    const missing = await captureRuntimeFromEnv({ env: {}, stateDir: tmpState });
+    assert.equal(missing.captured, false);
+    assert.equal(missing.reason, 'missing_env');
+
+    const badHost = await captureRuntimeFromEnv({
+      env: { ANTIGRAVITY_LS_ADDRESS: 'evil.example:443', ANTIGRAVITY_CSRF_TOKEN: 'tok' },
+      stateDir: tmpState,
+    });
+    assert.equal(badHost.captured, false);
+    assert.equal(badHost.reason, 'non_loopback');
+
+    // 3. Capturing from Antigravity shell persists credentials and backfills existing project entry
+    const res = await captureRuntimeFromEnv({
+      env: {
+        ANTIGRAVITY_LS_ADDRESS: 'localhost:46065',
+        ANTIGRAVITY_CSRF_TOKEN: 'csrf-live',
+        ANTIGRAVITY_PROJECT_ID: 'default-cli-project',
+      },
+      workspacePath: '/home/dev/projects/TgSync',
+      stateDir: tmpState,
+    });
+    assert.equal(res.captured, true);
+    assert.equal(res.lsAddress, 'localhost:46065');
+    assert.equal(res.projectId, 'default-cli-project');
+
+    const afterCapture = loadRuntimeState(path.join(tmpState, 'runtime.json'));
+    assert.equal(afterCapture.lsAddress, 'localhost:46065');
+    assert.equal(afterCapture.csrfToken, 'csrf-live');
+    assert.equal(afterCapture.projects['-5451648606::root'].projectId, 'default-cli-project');
+
+    // 4. Subsequent hook in a new thread inherits projectId from workspaceProjects without wiping LS credentials
+    await recordAntigravityRuntime({
+      payload: { conversationId: 'conv-hook-2', workspacePaths: ['/home/dev/projects/TgSync'] },
+      target: { chatId: '-100999', messageThreadId: 55 },
+      env: {},
+      stateDir: tmpState,
+    });
+
+    const afterSecondHook = loadRuntimeState(path.join(tmpState, 'runtime.json'));
+    assert.equal(afterSecondHook.lsAddress, 'localhost:46065');
+    assert.equal(afterSecondHook.csrfToken, 'csrf-live');
+    assert.equal(afterSecondHook.projects['-100999::55'].projectId, 'default-cli-project');
+  } finally {
+    fs.rmSync(tmpState, { recursive: true, force: true });
+  }
+});
+
+test('writeDaemonPid, readDaemonStatus, and runDaemon auto-capture runtime and clean up pid file', async () => {
+  const tmpState = fs.mkdtempSync(path.join(os.tmpdir(), 'tgsync-pid-'));
+  try {
+    const pidFile = path.join(tmpState, 'daemon.pid');
+    assert.equal(readDaemonStatus(pidFile).running, false);
+
+    // Live PID (current process)
+    writeDaemonPid({ pid: process.pid, lsAddress: 'localhost:46065', model: 'flash' }, pidFile);
+    const live = readDaemonStatus(pidFile);
+    assert.equal(live.running, true);
+    assert.equal(live.pid, process.pid);
+    assert.equal(live.lsAddress, 'localhost:46065');
+
+    // Clean removal
+    removeDaemonPid(process.pid, pidFile);
+    assert.equal(readDaemonStatus(pidFile).running, false);
+
+    // Stale PID detection
+    writeDaemonPid({ pid: 99999999, lsAddress: 'localhost:46065', model: 'flash' }, pidFile);
+    const stale = readDaemonStatus(pidFile);
+    assert.equal(stale.running, false);
+    assert.equal(stale.stalePid, 99999999);
+
+    // runDaemon auto-captures env on startup and cleans up daemon.pid on abort
+    const ac = new AbortController();
+    ac.abort();
+    const tgClient = {
+      async getUpdates() {
+        return [];
+      },
+    };
+    await runDaemon(
+      {
+        botToken: 'test-token',
+        chatId: '-5451648606',
+        stateDir: tmpState,
+        daemon: { defaultModel: 'flash', pollTimeoutSeconds: 1 },
+        routing: { mode: 'auto_topics', projects: {} },
+      },
+      {
+        tgClient,
+        signal: ac.signal,
+        workspacePath: '/home/dev/projects/TgSync',
+        env: {
+          ANTIGRAVITY_LS_ADDRESS: 'localhost:46065',
+          ANTIGRAVITY_CSRF_TOKEN: 'csrf-from-daemon',
+          ANTIGRAVITY_PROJECT_ID: 'default-cli-project',
+        },
+      }
+    );
+
+    const rt = loadRuntimeState(path.join(tmpState, 'runtime.json'));
+    assert.equal(rt.lsAddress, 'localhost:46065');
+    assert.equal(rt.csrfToken, 'csrf-from-daemon');
+    assert.equal(rt.projects['-5451648606::root'].projectId, 'default-cli-project');
+    assert.equal(readDaemonStatus(pidFile).running, false);
+  } finally {
+    fs.rmSync(tmpState, { recursive: true, force: true });
+  }
+});
+
+test('handleIncomingPromptMessage appends capture-runtime hint when Antigravity LS endpoint is stale', async () => {
+  const tmpState = fs.mkdtempSync(path.join(os.tmpdir(), 'tgsync-stale-'));
+  try {
+    await recordAntigravityRuntime({
+      payload: { conversationId: 'c1', workspacePaths: ['/home/dev/projects/TgSync'] },
+      target: { chatId: '-5451648606', messageThreadId: null },
+      env: {
+        ANTIGRAVITY_LS_ADDRESS: 'localhost:46065',
+        ANTIGRAVITY_CSRF_TOKEN: 'old-csrf',
+        ANTIGRAVITY_PROJECT_ID: 'default-cli-project',
+      },
+      stateDir: tmpState,
+    });
+
+    const sent = [];
+    const tgClient = {
+      async sendMessage(msg) {
+        sent.push(msg);
+        return { message_id: 1 };
+      },
+    };
+    const createAgClient = () => ({
+      async createConversation() {
+        throw new Error('fetch failed');
+      },
+    });
+
+    const res = await handleIncomingPromptMessage(
+      { from: { id: 423098794 }, chat: { id: -5451648606, type: 'group' }, text: 'Hello' },
+      {
+        config: {
+          stateDir: tmpState,
+          chatId: '-5451648606',
+          allowedUserIds: ['423098794'],
+          daemon: { defaultModel: 'flash' },
+          routing: { mode: 'auto_topics', projects: {} },
+        },
+        tgClient,
+        createAgClient,
+        env: {},
+      }
+    );
+
+    assert.equal(res.handled, false);
+    assert.equal(res.reason, 'api_error');
+    assert.ok(sent[0].html.includes('npm run capture-runtime'));
   } finally {
     fs.rmSync(tmpState, { recursive: true, force: true });
   }

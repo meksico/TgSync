@@ -12,6 +12,7 @@ export const CURSORS_DIR = path.join(STATE_DIR, 'cursors');
 export const TOPICS_FILE = path.join(STATE_DIR, 'topics.json');
 export const TOPICS_LOCK_FILE = path.join(STATE_DIR, 'topics.lock');
 export const RUNTIME_FILE = path.join(STATE_DIR, 'runtime.json');
+export const DAEMON_PID_FILE = path.join(STATE_DIR, 'daemon.pid');
 export const GRANTS_FILE = path.join(STATE_DIR, 'grants.json');
 export const OFFSET_FILE = path.join(STATE_DIR, 'offset.json');
 export const POLLER_LOCK_FILE = path.join(STATE_DIR, 'poller.lock');

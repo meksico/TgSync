@@ -10,7 +10,13 @@ import {
   tryAcquirePollerLock,
 } from './broker.mjs';
 import { createConversationClient } from './antigravity.mjs';
-import { loadRuntimeState, resolveProjectForTelegramMessage } from './runtime.mjs';
+import {
+  captureRuntimeFromEnv,
+  loadRuntimeState,
+  removeDaemonPid,
+  resolveProjectForTelegramMessage,
+  writeDaemonPid,
+} from './runtime.mjs';
 import { createTelegramClient, escapeHtml } from './telegram.mjs';
 
 function sleep(ms) {
@@ -97,7 +103,9 @@ export async function handleIncomingPromptMessage(
     await tgClient.sendMessage({
       chatId,
       messageThreadId,
-      html: '⚠️ <b>Antigravity LS runtime not captured yet.</b>\nSend one turn inside Antigravity IDE first so TgSync captures the local endpoint, then try again.',
+      html:
+        '⚠️ <b>Antigravity LS runtime not captured yet.</b>\n' +
+        'Run <code>npm run capture-runtime</code> (or start <code>npm run daemon</code>) from an Antigravity shell so TgSync captures the local endpoint, then try again.',
       disableNotification: true,
     }).catch(() => {});
     return { handled: false, reason: 'missing_runtime' };
@@ -113,10 +121,16 @@ export async function handleIncomingPromptMessage(
     return { handled: false, reason: 'unmapped_topic' };
   }
 
+  const resolvedProjectId =
+    project?.projectId ||
+    (project?.workspacePath ? runtime.workspaceProjects?.[project.workspacePath] : '') ||
+    runtime.defaultProjectId ||
+    undefined;
+
   try {
     const agClient = createAgClient({ lsAddress, csrfToken });
     const result = await agClient.createConversation({
-      projectId: project?.projectId || undefined,
+      projectId: resolvedProjectId,
       title: makePromptTitle(text),
       model: config.daemon?.defaultModel || 'flash',
       tags: ['tgsync'],
@@ -136,10 +150,18 @@ export async function handleIncomingPromptMessage(
 
     return { handled: true, conversationId };
   } catch (err) {
+    const errMsg = String(err?.message || 'Unknown error');
+    const isStaleEndpoint =
+      err?.statusCode === 401 ||
+      err?.statusCode === 403 ||
+      /fetch failed|ECONNREFUSED|connect/i.test(errMsg);
+    const hint = isStaleEndpoint
+      ? '\nHint: Antigravity may have restarted — run <code>npm run capture-runtime</code> from an Antigravity shell to refresh the endpoint.'
+      : '';
     await tgClient.sendMessage({
       chatId,
       messageThreadId,
-      html: `❌ <b>Failed to reach Antigravity:</b> <code>${escapeHtml(err?.message || 'Unknown error')}</code>`,
+      html: `❌ <b>Failed to reach Antigravity:</b> <code>${escapeHtml(errMsg)}</code>${hint}`,
       disableNotification: true,
     }).catch(() => {});
     return { handled: false, reason: 'api_error', error: err?.message };
@@ -148,7 +170,13 @@ export async function handleIncomingPromptMessage(
 
 export async function runDaemon(
   config,
-  { tgClient: providedClient = null, createAgClient = createConversationClient, signal = null } = {}
+  {
+    tgClient: providedClient = null,
+    createAgClient = createConversationClient,
+    signal = null,
+    env = process.env,
+    workspacePath = process.cwd(),
+  } = {}
 ) {
   if (!config.botToken) {
     throw new Error('TELEGRAM_BOT_TOKEN is missing. Run `npm run setup` first.');
@@ -163,6 +191,37 @@ export async function runDaemon(
   const grantsFile = path.join(stateDir, 'grants.json');
   const lockFile = path.join(stateDir, 'poller.lock');
   const offsetFile = path.join(stateDir, 'offset.json');
+  const runtimeFile = path.join(stateDir, 'runtime.json');
+  const pidFile = path.join(stateDir, 'daemon.pid');
+
+  // Auto-capture Antigravity LS runtime if launched from an Antigravity shell
+  if (env.ANTIGRAVITY_LS_ADDRESS && env.ANTIGRAVITY_CSRF_TOKEN) {
+    const existingRuntime = loadRuntimeState(runtimeFile);
+    const hasMappedProjects = Object.keys(existingRuntime.projects).length > 0;
+    const capture = await captureRuntimeFromEnv({
+      env,
+      workspacePath,
+      chatId: !hasMappedProjects && config.chatId ? config.chatId : '',
+      messageThreadId: config.routing?.defaultThreadId ?? null,
+      stateDir,
+    });
+    if (capture.captured) {
+      console.error(
+        `[tgsync] Captured Antigravity LS runtime (${capture.lsAddress}` +
+        `${capture.projectId ? `, project: ${capture.projectId}` : ''})`
+      );
+    }
+  }
+
+  const runtimeAtStart = loadRuntimeState(runtimeFile);
+  writeDaemonPid(
+    {
+      pid: process.pid,
+      lsAddress: env.ANTIGRAVITY_LS_ADDRESS || runtimeAtStart.lsAddress || '',
+      model: config.daemon?.defaultModel || 'flash',
+    },
+    pidFile
+  );
 
   let stopping = Boolean(signal?.aborted);
   const onAbort = () => {
@@ -237,6 +296,7 @@ export async function runDaemon(
                 config,
                 tgClient,
                 createAgClient,
+                env,
               });
             }
           }
@@ -266,5 +326,6 @@ export async function runDaemon(
     if (holdsLock) {
       releasePollerLock(lockFile);
     }
+    removeDaemonPid(process.pid, pidFile);
   }
 }

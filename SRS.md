@@ -1,8 +1,8 @@
 # Software Requirements Specification (SRS) — TgSync
 
 - **Project:** TgSync (`meksico/TgSync`)
-- **Version:** `1.1.0`
-- **Status:** Active (`v1.1.0` Two-Way Control in progress)
+- **Version:** `1.1.1`
+- **Status:** Active (`v1.1.1` Two-Way Control runtime capture hardening)
 - **Architecture:** Zero-Daemon Hook-Driven Bridge ([ARCHITECTURE.md](ARCHITECTURE.md))
 - **WBS & Delivery Ledger:** [WBS.md](WBS.md) · [GitHub Project Board](https://github.com/users/meksico/projects/8)
 
@@ -63,7 +63,8 @@
 
 | Requirement ID | Specification | WBS Mapping | Status |
 | :--- | :--- | :--- | :--- |
-| `REQ-TWOWAY-001` | Optional local Telegram listener daemon (`npm run daemon`) sharing `.state/poller.lock` with `PreToolUse` hooks to route authorized Telegram Topic prompts into Antigravity's loopback `ConversationService` (`CreateConversation`) using captured runtime context (`.state/runtime.json`). | `#15`, `#16`, `#17` | Implemented |
+| `REQ-TWOWAY-001` | Optional local Telegram listener daemon (`npm run daemon`) sharing `.state/poller.lock` with `PreToolUse` hooks to route authorized Telegram Topic/chat prompts into Antigravity's loopback `ConversationService` (`CreateConversation`) using captured runtime context (`.state/runtime.json`). | `#15`, `#16`, `#17` | Implemented |
+| `REQ-TWOWAY-003` | Capture loopback Antigravity LS credentials (`ANTIGRAVITY_LS_ADDRESS`, `ANTIGRAVITY_CSRF_TOKEN`, `ANTIGRAVITY_PROJECT_ID`) from agent shell environments via `npm run capture-runtime` and automatically on `npm run daemon` startup (since hook subprocesses do not receive LS credentials), backfilling workspace `projectId` mappings and exposing live daemon PID + LS reachability in `npm run status`. | `#15`, `#16`, `#17` | Implemented |
 | `REQ-TWOWAY-002` | Support Telegram slash commands (`/status`, `/new`, `/cancel`) and optional local voice-note transcription per project Topic. | `#15`, `#16`, `#18` | Planned (`v1.1.0`) |
 
 ---
@@ -72,5 +73,6 @@
 
 | Version | Date | Author | Summary |
 | :--- | :--- | :--- | :--- |
+| `1.1.1` | `2026-11-30` | `meksico` | Fixed `REQ-TWOWAY-003` runtime capture: added `npm run capture-runtime`, automatic env capture on daemon startup, workspace `projectId` backfilling/inheritance in `src/runtime.mjs`, and live daemon PID + LS reachability diagnostics in `npm run status`. |
 | `1.1.0` | `2026-11-30` | `meksico` | Implemented `REQ-TWOWAY-001` (`#17`): cooperative two-way Telegram daemon (`src/daemon.mjs`), runtime registry (`src/runtime.mjs`), and loopback `ConversationService` client (`src/antigravity.mjs`). |
 | `1.0.0` | `2026-11-30` | `meksico` | Baseline SRS created covering shipped `v1.0.0` confirmation bridge, 6-hook conversation mirroring, per-project Topic routing, and planned `v1.1.0` two-way control (`#1`–`#18`). |

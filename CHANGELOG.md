@@ -4,7 +4,15 @@ All notable changes to **TgSync** are documented in this file following [Semanti
 
 ## [Unreleased]
 
-- Planned `v1.1.0` voice-note transcription & slash commands (`#18`).
+- Planned `v1.1.x` voice-note transcription & slash commands (`#18`).
+
+## [1.1.1] — 2026-11-30
+
+### Fixed
+- **Antigravity LS Runtime Capture (`REQ-TWOWAY-003`):**
+  - Added `npm run capture-runtime` (`bin/tgsync.mjs`) and automatic environment capture on `npm run daemon` startup so `ANTIGRAVITY_LS_ADDRESS`, `ANTIGRAVITY_CSRF_TOKEN`, and `ANTIGRAVITY_PROJECT_ID` are persisted from agent shell environments (since Antigravity hook subprocesses do not receive LS credentials).
+  - Added `workspaceProjects` and `defaultProjectId` backfilling/inheritance in `src/runtime.mjs` so hook-recorded chat/topic mappings automatically inherit captured `projectId` values.
+  - Added live two-way daemon PID tracking (`.state/daemon.pid`) and Antigravity LS reachability verification in `npm run status`.
 
 ## [1.1.0] — 2026-11-30
 

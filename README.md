@@ -85,7 +85,7 @@ npm run daemon
 
 - Shares `.state/poller.lock` with `PreToolUse` confirmation hooks (no `409 Conflict`).
 - Processes any pending `[✅ Approve]` / `[❌ Deny]` confirmation buttons or card replies first, then routes new Telegram Topic messages to `ConversationService.CreateConversation` on loopback `ANTIGRAVITY_LS_ADDRESS` for that workspace.
-- **Security:** Group/Forum prompts are only accepted from `TELEGRAM_ALLOWED_USER_IDS` (automatically locked to your user ID during `npm run setup-topics`). Send at least one turn in an Antigravity workspace first so TgSync captures its `ANTIGRAVITY_LS_ADDRESS`, token, and project ID into `.state/runtime.json`.
+- **Security:** Group/Forum prompts are only accepted from `TELEGRAM_ALLOWED_USER_IDS` (automatically locked to your user ID during `npm run setup-topics`). Because Antigravity injects `ANTIGRAVITY_LS_ADDRESS`, `ANTIGRAVITY_CSRF_TOKEN`, and `ANTIGRAVITY_PROJECT_ID` into agent shells rather than lifecycle hooks, either start `npm run daemon` from an Antigravity shell or run `npm run capture-runtime` inside Antigravity once so `.state/runtime.json` stores the loopback endpoint and project ID.
 
 ---
 
@@ -134,6 +134,7 @@ npm run simulate-stream       # Simulate full SessionStart -> PreInvocation -> P
 npm run setup-topics          # Guided setup for a Telegram Forum Group or Bot Threaded Mode
 npm run topics                # List active project-to-topic mappings (add `clear` to reset cache)
 npm run daemon                # Run cooperative two-way Telegram daemon (Topic prompts -> Antigravity)
+npm run capture-runtime       # Capture Antigravity LS address, token & project ID into .state/runtime.json
 npm run install-hook          # Install all 6 lifecycle hooks globally (~/.gemini/config/hooks.json)
 npm run install-workspace     # Install all 6 lifecycle hooks in current workspace (.agents/hooks.json)
 npm run uninstall-hook        # Remove TgSync from global ~/.gemini/config/hooks.json

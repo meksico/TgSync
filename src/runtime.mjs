@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { isLoopbackAddress, normalizeLsAddress } from './antigravity.mjs';
 import { STATE_DIR } from './config.mjs';
 import { extractProjectIdentity, loadTopicsState } from './routing.mjs';
 
@@ -84,15 +85,32 @@ export function loadRuntimeState(runtimeFile = path.join(STATE_DIR, 'runtime.jso
   const raw = readJsonSafe(runtimeFile, {
     lsAddress: '',
     csrfToken: '',
+    defaultProjectId: '',
+    workspaceProjects: {},
     updatedAt: 0,
     projects: {},
   });
   return {
     lsAddress: typeof raw.lsAddress === 'string' ? raw.lsAddress : '',
     csrfToken: typeof raw.csrfToken === 'string' ? raw.csrfToken : '',
+    defaultProjectId: typeof raw.defaultProjectId === 'string' ? raw.defaultProjectId : '',
+    workspaceProjects:
+      raw.workspaceProjects && typeof raw.workspaceProjects === 'object'
+        ? raw.workspaceProjects
+        : {},
     updatedAt: typeof raw.updatedAt === 'number' ? raw.updatedAt : 0,
     projects: raw.projects && typeof raw.projects === 'object' ? raw.projects : {},
   };
+}
+
+function normalizeWorkspacePath(workspacePath) {
+  const raw = String(workspacePath ?? '').trim();
+  if (!raw) return '';
+  try {
+    return path.resolve(raw);
+  } catch {
+    return raw;
+  }
 }
 
 export async function recordAntigravityRuntime({
@@ -110,7 +128,7 @@ export async function recordAntigravityRuntime({
   try {
     const state = loadRuntimeState(runtimeFile);
 
-    const lsAddress = String(env.ANTIGRAVITY_LS_ADDRESS ?? '').trim();
+    const rawLsAddress = normalizeLsAddress(env.ANTIGRAVITY_LS_ADDRESS ?? '');
     const csrfToken = String(env.ANTIGRAVITY_CSRF_TOKEN ?? '').trim();
     const projectId = String(env.ANTIGRAVITY_PROJECT_ID ?? '').trim();
     const convId = String(
@@ -120,19 +138,46 @@ export async function recordAntigravityRuntime({
       ''
     ).trim();
 
-    if (lsAddress) state.lsAddress = lsAddress;
+    if (rawLsAddress && isLoopbackAddress(rawLsAddress)) {
+      state.lsAddress = rawLsAddress;
+    }
     if (csrfToken) state.csrfToken = csrfToken;
 
+    const identity = extractProjectIdentity(payload);
+    const workspacePath = normalizeWorkspacePath(identity.workspacePath);
+
+    if (projectId) {
+      state.defaultProjectId = projectId;
+      if (workspacePath) {
+        state.workspaceProjects[workspacePath] = projectId;
+      }
+      for (const entry of Object.values(state.projects)) {
+        if (!entry || typeof entry !== 'object') continue;
+        const entryWs = normalizeWorkspacePath(entry.workspacePath);
+        if (workspacePath && entryWs && entryWs === workspacePath) {
+          entry.projectId = projectId;
+        } else if (!entry.projectId && !workspacePath) {
+          entry.projectId = projectId;
+        }
+      }
+    }
+
     if (target?.chatId) {
-      const identity = extractProjectIdentity(payload);
       const key = makeTopicKey(target.chatId, target.messageThreadId ?? null);
       const prev = state.projects[key] ?? {};
+      const resolvedWs = workspacePath || normalizeWorkspacePath(prev.workspacePath) || '';
+      const inheritedProjectId =
+        projectId ||
+        prev.projectId ||
+        (resolvedWs ? state.workspaceProjects[resolvedWs] : '') ||
+        state.defaultProjectId ||
+        '';
       state.projects[key] = {
         chatId: String(target.chatId),
         messageThreadId: target.messageThreadId ?? null,
-        workspacePath: identity.workspacePath || prev.workspacePath || '',
+        workspacePath: resolvedWs,
         projectName: identity.projectName || prev.projectName || 'General',
-        projectId: projectId || prev.projectId || '',
+        projectId: inheritedProjectId,
         lastConversationId: convId || prev.lastConversationId || '',
         updatedAt: Date.now(),
       };
@@ -144,6 +189,127 @@ export async function recordAntigravityRuntime({
   } finally {
     releaseLock(lockFile);
   }
+}
+
+export async function captureRuntimeFromEnv({
+  env = process.env,
+  workspacePath = '',
+  chatId = '',
+  messageThreadId = null,
+  stateDir = STATE_DIR,
+} = {}) {
+  const lsAddress = normalizeLsAddress(env.ANTIGRAVITY_LS_ADDRESS ?? '');
+  const csrfToken = String(env.ANTIGRAVITY_CSRF_TOKEN ?? '').trim();
+  const projectId = String(env.ANTIGRAVITY_PROJECT_ID ?? '').trim();
+  const convId = String(env.ANTIGRAVITY_CONVERSATION_ID ?? '').trim();
+
+  if (!lsAddress || !csrfToken) {
+    return {
+      captured: false,
+      reason: 'missing_env',
+      lsAddress,
+      projectId,
+      workspacePath: normalizeWorkspacePath(workspacePath),
+    };
+  }
+
+  if (!isLoopbackAddress(lsAddress)) {
+    return {
+      captured: false,
+      reason: 'non_loopback',
+      lsAddress,
+      projectId,
+      workspacePath: normalizeWorkspacePath(workspacePath),
+    };
+  }
+
+  const resolvedWs = normalizeWorkspacePath(workspacePath);
+  const payload = {
+    ...(convId ? { conversationId: convId } : {}),
+    ...(resolvedWs ? { workspacePaths: [resolvedWs] } : {}),
+  };
+
+  const target = chatId
+    ? { chatId: String(chatId), messageThreadId: messageThreadId ?? null }
+    : null;
+
+  const state = await recordAntigravityRuntime({
+    payload,
+    target,
+    env: {
+      ANTIGRAVITY_LS_ADDRESS: lsAddress,
+      ANTIGRAVITY_CSRF_TOKEN: csrfToken,
+      ...(projectId ? { ANTIGRAVITY_PROJECT_ID: projectId } : {}),
+      ...(convId ? { ANTIGRAVITY_CONVERSATION_ID: convId } : {}),
+    },
+    stateDir,
+  });
+
+  if (!state) {
+    return {
+      captured: false,
+      reason: 'lock_timeout',
+      lsAddress,
+      projectId,
+      workspacePath: resolvedWs,
+    };
+  }
+
+  return {
+    captured: true,
+    reason: 'ok',
+    lsAddress: state.lsAddress,
+    projectId: projectId || (resolvedWs ? state.workspaceProjects[resolvedWs] : '') || state.defaultProjectId || '',
+    workspacePath: resolvedWs,
+    mappedProjects: Object.keys(state.projects).length,
+  };
+}
+
+export function writeDaemonPid(
+  { pid = process.pid, lsAddress = '', model = 'flash' } = {},
+  pidFile = path.join(STATE_DIR, 'daemon.pid')
+) {
+  writeJsonAtomic(pidFile, {
+    pid,
+    lsAddress: normalizeLsAddress(lsAddress),
+    model: String(model || 'flash'),
+    startedAt: Date.now(),
+  });
+}
+
+export function removeDaemonPid(
+  pid = process.pid,
+  pidFile = path.join(STATE_DIR, 'daemon.pid')
+) {
+  const existing = readJsonSafe(pidFile, null);
+  if (!existing || existing.pid === pid) {
+    unlinkSafe(pidFile);
+  }
+}
+
+export function readDaemonStatus(pidFile = path.join(STATE_DIR, 'daemon.pid')) {
+  const data = readJsonSafe(pidFile, null);
+  if (!data || !Number.isInteger(data.pid)) {
+    return { running: false, pid: null, startedAt: 0, lsAddress: '', model: '' };
+  }
+  const alive = isProcessAlive(data.pid);
+  if (!alive) {
+    return {
+      running: false,
+      stalePid: data.pid,
+      pid: null,
+      startedAt: data.startedAt ?? 0,
+      lsAddress: data.lsAddress ?? '',
+      model: data.model ?? '',
+    };
+  }
+  return {
+    running: true,
+    pid: data.pid,
+    startedAt: data.startedAt ?? 0,
+    lsAddress: data.lsAddress ?? '',
+    model: data.model ?? '',
+  };
 }
 
 export function resolveProjectForTelegramMessage({

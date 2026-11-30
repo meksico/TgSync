@@ -1,6 +1,6 @@
 {
   "name": "tgsync",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "Interactive Telegram confirmation bridge for Google Antigravity via PreToolUse hooks",
   "type": "module",
   "private": true,
@@ -21,6 +21,7 @@
     "topics": "node ./bin/tgsync.mjs topics",
     "setup-topics": "node ./bin/tgsync.mjs topics setup",
     "daemon": "node ./bin/tgsync.mjs daemon",
+    "capture-runtime": "node ./bin/tgsync.mjs capture-runtime",
     "allowlist": "node ./bin/tgsync.mjs allowlist",
     "test": "node --test ./test/*.test.mjs"
   }
