@@ -1,0 +1,70 @@
+# Work Breakdown Structure (WBS) & Delivery Ledger — TgSync
+
+<!-- WBS-SUMMARY-CARD:START -->
+## 0. Project Executive Summary Card
+
+> **Project:** `TgSync` · **Archetype:** `cli-tooling` · **Status:** `ACTIVE` · **Milestone:** `v1.0.0`  
+> **Navigation:** [Global Portfolio (`PORTFOLIO.md`)](https://github.com/meksico/agentic-library/blob/main/PORTFOLIO.md) · [SRS Baseline](./SRS.md) · [Telemetry Ledger](./.wbs/telemetry.jsonl) · **Last Synced:** `2026-11-30 16:44 UTC`
+
+| Delivery & Velocity | Value | PM / PO Health Score | Value | Band |
+| :--- | :--- | :--- | :---: | :---: |
+| **Progress (`SP`)** | `███████▌░░` `76.2%` (`32 / 42 SP` · `8/10` stories) | **Value Delivery Ratio (`VDR`)** | `Pending` | `PENDING` |
+| **Active Speed** | *Pending (starts with next metered story)* | **Governance Overhead Tax (`OHT`)** | `Pending` | `PENDING` |
+| **Unit Economics** | *Unlocks on 1st metered story* | **Rework Ratio (`RWR`)** | `Pending` | `PENDING` |
+| **Total Spend (TCO)** | `0` *(pre-telemetry baseline)* | **Cost Perf. Index (`CPI`)** | `Pending (<3 stories)` | `PENDING` |
+| **Remaining Forecast** | ~2.5h · ~$3.32 (~global) | **Calibration Source** | `Global (29 stories)` | `PENDING` |
+
+| Cost Decomposition Bucket | Absolute Tokens | API-Eq. USD | Share (`%`) | Distribution | Band |
+| :--- | :---: | :---: | :---: | :--- | :---: |
+| **1. Planning & Discovery** *(SRS, arch, reading, plans)* | `0` | `—` | `0.0%` | `░░░░░░░░░░` | `PENDING` |
+| **2. Delivery & Coding** *(production code, UI, first-pass tests)* | `0` | `—` | `0.0%` | `░░░░░░░░░░` | `PENDING` |
+| **3. Verification & Rework** *(QA runs, test-fix loops, bugs)* | `0` | `—` | `0.0%` | `░░░░░░░░░░` | `PENDING` |
+| **4. Governance & Ops** *(global rules, WBS/GitHub sync, git)* | `0` | `—` | `0.0%` | `░░░░░░░░░░` | `PENDING` |
+| **Total Project TCO (`Direct + Overhead`)** | **`0`** | **`—`** | `0.0%` | `░░░░░░░░░░` | **`PENDING`** |
+<!-- WBS-SUMMARY-CARD:END -->
+
+---
+
+## 1. Executive Status Board
+
+- **Active Target:** [`#17` — Local Telegram daemon routing topic replies to Antigravity ConversationService](https://github.com/meksico/TgSync/issues/17) (`READY` · `5 SP` · `v1.1.0`)
+- **Next Up (Queued):** [`#18` — Voice-note transcription & slash commands (`/status`, `/cancel`, `/new`)](https://github.com/meksico/TgSync/issues/18) (`BACKLOG` · `5 SP` · `v1.1.0`)
+- **Last Completed:** `v1.0.0` Baseline (`#1`–`#14` · `32 SP` shipped, `28/28` automated tests passing)
+- **GitHub Project Board:** [TgSync Delivery Board (#8)](https://github.com/users/meksico/projects/8)
+- **Canonical Specification:** [SRS.md](SRS.md) · [ARCHITECTURE.md](ARCHITECTURE.md)
+
+---
+
+## 2. Release & Epic Summary
+
+| Epic | Scope | Milestone | Total SP | Done SP | Status |
+| :--- | :--- | :---: | :---: | :---: | :---: |
+| [`#1`](https://github.com/meksico/TgSync/issues/1) Interactive Telegram Confirmation Bridge | `REQ-CONF-001..005`, `REQ-SEC-001..003` | `v1.0.0` | `Σ 16` | `16` | `DONE` |
+| [`#8`](https://github.com/meksico/TgSync/issues/8) Live Conversation Mirroring & Multi-Project Topic Streams | `REQ-STREAM-001..006`, `REQ-ROUTING-001..004`, `REQ-SETUP-001..002` | `v1.0.0` | `Σ 16` | `16` | `DONE` |
+| [`#15`](https://github.com/meksico/TgSync/issues/15) Two-Way Telegram Control & Production Hardening | `REQ-TWOWAY-001..002` | `v1.1.0` | `Σ 10` | `0` | `READY` |
+| **Total** | **3 Epics · 5 Features · 10 Stories** | — | **42 SP** | **32 SP** | **76.2%** |
+
+---
+
+## 3. Master WBS Hierarchy Table
+
+| Issue | Item Title & Scope | Level | Priority | SP | Status | Actual Spend | Milestone |
+| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| [`#1`](https://github.com/meksico/TgSync/issues/1) | **[EPIC] Interactive Telegram Confirmation Bridge** (`REQ-CONF-*`, `REQ-SEC-*`) | Epic | P0 - Critical | Σ 16 | DONE | N/A (pre-telemetry) | v1.0.0 |
+| [`#2`](https://github.com/meksico/TgSync/issues/2) | **[FEAT] PreToolUse Policy Engine & Hook Dispatcher** (Parent: `#1`) | Feature | P0 - Critical | Σ 8 | DONE | N/A (pre-telemetry) | v1.0.0 |
+| [`#3`](https://github.com/meksico/TgSync/issues/3) | Policy evaluation for unsandboxed, risky, and outside-workspace actions (`REQ-CONF-001`, `REQ-SEC-001`, `REQ-SEC-003`) | Story | P0 - Critical | 5 | DONE | N/A (pre-telemetry) | v1.0.0 |
+| [`#4`](https://github.com/meksico/TgSync/issues/4) | Strict protojson hook dispatcher & global/workspace installer (`REQ-CONF-002`) | Story | P0 - Critical | 3 | DONE | N/A (pre-telemetry) | v1.0.0 |
+| [`#5`](https://github.com/meksico/TgSync/issues/5) | **[FEAT] Parallel-Safe Telegram Approval Broker** (Parent: `#1`) | Feature | P0 - Critical | Σ 8 | DONE | N/A (pre-telemetry) | v1.0.0 |
+| [`#6`](https://github.com/meksico/TgSync/issues/6) | File-locked single-leader getUpdates broker with inline Approve/Deny/Session grants (`REQ-CONF-003`, `REQ-CONF-004`, `REQ-SEC-002`) | Story | P0 - Critical | 5 | DONE | N/A (pre-telemetry) | v1.0.0 |
+| [`#7`](https://github.com/meksico/TgSync/issues/7) | Reply-to-card feedback rejection & conflict-safe chat auto-detection (`REQ-CONF-005`, `REQ-SETUP-002`) | Story | P0 - Critical | 3 | DONE | N/A (pre-telemetry) | v1.0.0 |
+| [`#8`](https://github.com/meksico/TgSync/issues/8) | **[EPIC] Live Conversation Mirroring & Multi-Project Topic Streams** (`REQ-STREAM-*`, `REQ-ROUTING-*`) | Epic | P0 - Critical | Σ 16 | DONE | N/A (pre-telemetry) | v1.0.0 |
+| [`#9`](https://github.com/meksico/TgSync/issues/9) | **[FEAT] Full 6-Hook Lifecycle Transcript Mirroring** (Parent: `#8`) | Feature | P0 - Critical | Σ 8 | DONE | N/A (pre-telemetry) | v1.0.0 |
+| [`#10`](https://github.com/meksico/TgSync/issues/10) | Markdown-to-Telegram HTML formatter & balanced code-fence chunker (`REQ-STREAM-002`, `REQ-STREAM-003`) | Story | P0 - Critical | 3 | DONE | N/A (pre-telemetry) | v1.0.0 |
+| [`#11`](https://github.com/meksico/TgSync/issues/11) | Concurrency-safe transcript cursor, full-log fallback & first-attach slicing (`REQ-STREAM-001`, `REQ-STREAM-004..006`) | Story | P0 - Critical | 5 | DONE | N/A (pre-telemetry) | v1.0.0 |
+| [`#12`](https://github.com/meksico/TgSync/issues/12) | **[FEAT] Per-Project Telegram Topic Routing** (Parent: `#8`) | Feature | P0 - Critical | Σ 8 | DONE | N/A (pre-telemetry) | v1.0.0 |
+| [`#13`](https://github.com/meksico/TgSync/issues/13) | Auto-topic creation, recovery & manual project routing overrides (`REQ-ROUTING-001..004`) | Story | P0 - Critical | 5 | DONE | N/A (pre-telemetry) | v1.0.0 |
+| [`#14`](https://github.com/meksico/TgSync/issues/14) | Interactive Forum Group / Threaded DM setup wizard & stream simulator (`REQ-SETUP-001`, `REQ-SETUP-002`) | Story | P0 - Critical | 3 | DONE | N/A (pre-telemetry) | v1.0.0 |
+| [`#15`](https://github.com/meksico/TgSync/issues/15) | **[EPIC] Two-Way Telegram Control & Production Hardening** (`REQ-TWOWAY-*`) | Epic | P1 - High | Σ 10 | READY | — | v1.1.0 |
+| [`#16`](https://github.com/meksico/TgSync/issues/16) | **[FEAT] Two-Way Prompt Injection from Telegram Topics** (Parent: `#15`) | Feature | P1 - High | Σ 10 | READY | — | v1.1.0 |
+| [`#17`](https://github.com/meksico/TgSync/issues/17) | Local Telegram daemon routing topic replies to Antigravity ConversationService (`REQ-TWOWAY-001`) | Story | P1 - High | 5 | READY | — | v1.1.0 |
+| [`#18`](https://github.com/meksico/TgSync/issues/18) | Voice-note transcription & slash commands (`/status`, `/cancel`, `/new`) in Telegram (`REQ-TWOWAY-002`) | Story | P2 - Medium | 5 | BACKLOG | — | v1.1.0 |

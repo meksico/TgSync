@@ -1,5 +1,7 @@
 # TgSync — Antigravity Conversation Mirror & Confirmation Bridge in Telegram
 
+> **Docs & Delivery:** [SRS.md](SRS.md) · [ARCHITECTURE.md](ARCHITECTURE.md) · [WBS.md](WBS.md) · [CHANGELOG.md](CHANGELOG.md) · [GitHub Project Board](https://github.com/users/meksico/projects/8)
+
 Stream your **Google Antigravity** conversation live to Telegram — user prompts, agent replies, clarifying questions, compact tool updates, errors, and interactive **Approve / Deny** confirmation cards — using Antigravity's native lifecycle hooks (`~/.gemini/config/hooks.json`).
 
 - **Zero background daemon:** Runs on-demand via Antigravity's 6 native lifecycle hooks (`SessionStart`, `PreInvocation`, `PreToolUse`, `PostToolUse`, `PostInvocation`, `Stop`).

@@ -3,3 +3,6 @@
 config.local.json
 node_modules/
 .DS_Store
+
+# WBS telemetry local session watermark
+.wbs/.active_watermark.json
