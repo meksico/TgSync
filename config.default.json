@@ -1,0 +1,94 @@
+{
+  "timeoutSeconds": 280,
+  "hookTimeoutSeconds": 300,
+  "onTimeout": "ide",
+  "routing": {
+    "mode": "auto_topics",
+    "defaultThreadId": null,
+    "topicNamePrefix": "",
+    "projects": {}
+  },
+  "stream": {
+    "enabled": true,
+    "backfillOnAttach": "latest_turn",
+    "sessionStart": true,
+    "userMessages": true,
+    "agentMessages": true,
+    "agentQuestions": true,
+    "includeThinking": false,
+    "toolUpdates": "summary",
+    "stopErrors": true,
+    "disableNotificationForTools": true
+  },
+  "triggers": {
+    "unsandboxedCommands": true,
+    "daemonCommands": true,
+    "riskyCommands": true,
+    "outsideWorkspaceCommands": true,
+    "outsideWorkspaceFiles": true,
+    "outsideWorkspaceReads": true,
+    "sensitiveFiles": true,
+    "fileDeletions": true,
+    "artifactFeedbackRequests": false
+  },
+  "riskyCommandPatterns": [
+    {
+      "pattern": "\\brm\\s+(-[a-zA-Z]*[rf][a-zA-Z]*|--recursive|--force)\\b",
+      "label": "Recursive or forced file deletion (rm -rf / rm -f)"
+    },
+    {
+      "pattern": "(?:^|[;&|(\\n]\\s*)sudo\\b",
+      "label": "Privileged command execution (sudo)"
+    },
+    {
+      "pattern": "\\bgit\\s+(?:reset\\s+--hard|clean\\s+-[a-zA-Z]*f|push\\s+(?:--force|-f)|branch\\s+-D|checkout\\s+--\\s+\\.|restore\\s+\\.)\\b",
+      "label": "Destructive Git operation"
+    },
+    {
+      "pattern": "\\b(?:curl|wget)\\b[^|\\n]*\\|\\s*(?:ba|z)?sh\\b",
+      "label": "Piping remote content directly to shell"
+    },
+    {
+      "pattern": "\\b(?:chmod\\s+(?:-R|777)|chown\\b|mkfs\\b|dd\\s+if=|launchctl\\b|security\\s+find-(?:generic|internet)-password|killall\\b|pkill\\s+-9)",
+      "label": "System / permission / keychain modification"
+    },
+    {
+      "pattern": "\\b(?:npm\\s+publish|terraform\\s+destroy|kubectl\\s+delete|docker\\s+system\\s+prune)\\b",
+      "label": "External publish or infrastructure deletion"
+    },
+    {
+      "pattern": "\\b(?:DROP\\s+(?:TABLE|DATABASE)|TRUNCATE\\s+TABLE)\\b",
+      "label": "Destructive database statement"
+    }
+  ],
+  "sensitiveFilePatterns": [
+    "(?:^|/)\\.env(?:\\.(?!example$|sample$|template$)[^/]+)?$",
+    "\\.(?:pem|key|p12|pfx|keystore)$",
+    "(?:^|/)id_(?:rsa|ed25519|ecdsa|dsa)(?:\\.pub)?$",
+    "(?:^|/)(?:\\.npmrc|\\.pypirc|\\.netrc|credentials\\.json|service-account[^/]*\\.json)$",
+    "(?:^|/)\\.git/config$",
+    "(?:^|/)hooks\\.json$"
+  ],
+  "neverGrantCommandBinaries": [
+    "rm",
+    "sudo",
+    "su",
+    "sh",
+    "bash",
+    "zsh",
+    "fish",
+    "eval",
+    "exec",
+    "env",
+    "xargs",
+    "osascript",
+    "launchctl",
+    "security",
+    "dd",
+    "mkfs",
+    "chmod",
+    "chown"
+  ],
+  "permanentAllowedPrefixes": [],
+  "permanentAllowedPaths": []
+}
