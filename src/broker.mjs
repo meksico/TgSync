@@ -161,7 +161,7 @@ function isAuthorizedSender(chatId, fromUserId, expectedChatId, config) {
   return true;
 }
 
-function getKnownChatIds(config) {
+export function getKnownChatIds(config) {
   const chats = new Set();
   if (config?.chatId) chats.add(String(config.chatId));
   for (const route of Object.values(config?.routing?.projects ?? {})) {
@@ -191,7 +191,8 @@ function loadAllPending(pendingDir) {
 }
 
 export async function processUpdates(updates, { pendingDir, responsesDir, grantsFile, config, tgClient, stateDir }) {
-  if (!Array.isArray(updates) || updates.length === 0) return;
+  const handledUpdateIds = new Set();
+  if (!Array.isArray(updates) || updates.length === 0) return { handledUpdateIds };
 
   const pendingMap = loadAllPending(pendingDir);
   const resolvedStateDir = stateDir ?? config?.stateDir ?? (pendingDir ? path.dirname(pendingDir) : null);
@@ -214,6 +215,7 @@ export async function processUpdates(updates, { pendingDir, responsesDir, grants
       const fromId = cq.from?.id;
 
       if (!dataStr.startsWith('ag:')) continue;
+      if (update.update_id != null) handledUpdateIds.add(update.update_id);
 
       const parts = dataStr.split(':');
       const reqId = parts[1];
@@ -314,6 +316,7 @@ export async function processUpdates(updates, { pendingDir, responsesDir, grants
         }
       }
       if (!matchedPending) continue;
+      if (update.update_id != null) handledUpdateIds.add(update.update_id);
       if (!isAuthorizedSender(chatId, fromId, matchedPending.chatId ?? config.chatId, config)) continue;
 
       const isApproveText = /^(y|yes|ok|approve|allow|proceed)$/i.test(text);
@@ -335,6 +338,8 @@ export async function processUpdates(updates, { pendingDir, responsesDir, grants
       }
     }
   }
+
+  return { handledUpdateIds };
 }
 
 /**

@@ -9,6 +9,7 @@ import {
   GLOBAL_HOOKS_FILE,
   GRANTS_FILE,
   ROOT_DIR,
+  RUNTIME_FILE,
   STATE_DIR,
   TOPICS_FILE,
   ensureStateDirs,
@@ -31,6 +32,8 @@ import {
   uninstallHook,
 } from '../src/installer.mjs';
 import { clearTopicsState, loadTopicsState } from '../src/routing.mjs';
+import { runDaemon } from '../src/daemon.mjs';
+import { loadRuntimeState } from '../src/runtime.mjs';
 import { createTelegramClient } from '../src/telegram.mjs';
 
 function printHelp() {
@@ -50,6 +53,7 @@ Commands:
   simulate                      Send a live simulated confirmation request to Telegram via src/hook.mjs
   simulate-stream               Simulate SessionStart, PreInvocation, PostToolUse & Stop mirroring to Telegram
   topics [list|setup|clear]     View project topics, configure a Forum Group/Threaded chat, or clear topic cache
+  daemon                        Start two-way Telegram daemon routing Topic prompts into Antigravity
   allowlist [--clear]           Inspect or clear session/permanent grants
 `);
 }
@@ -68,6 +72,7 @@ function writeEnvValues(updates) {
     `TGSYNC_STREAM_TOOL_UPDATES=${merged.TGSYNC_STREAM_TOOL_UPDATES ?? 'summary'}`,
     `TGSYNC_ROUTING_MODE=${merged.TGSYNC_ROUTING_MODE ?? 'auto_topics'}`,
     `TGSYNC_DEFAULT_THREAD_ID=${merged.TGSYNC_DEFAULT_THREAD_ID ?? ''}`,
+    `TGSYNC_DAEMON_MODEL=${merged.TGSYNC_DAEMON_MODEL ?? 'flash'}`,
     '',
   ];
   fs.writeFileSync(ENV_FILE, lines.join('\n'), { mode: 0o600 });
@@ -459,6 +464,13 @@ async function runStatus() {
     `cachedTopics: ${cachedTopicsCount}, manualOverrides: ${manualOverridesCount})`
   );
 
+  const runtimeState = loadRuntimeState(RUNTIME_FILE);
+  const mappedProjects = Object.keys(runtimeState.projects ?? {}).length;
+  console.log(
+    `Antigravity LS : ${runtimeState.lsAddress ? `✅ Captured (${runtimeState.lsAddress})` : '⏳ Not captured yet'} ` +
+    `(mappedProjects: ${mappedProjects}, daemonModel: ${cfg.daemon?.defaultModel ?? 'flash'})`
+  );
+
   if (cfg.botToken) {
     try {
       const tgClient = createTelegramClient(cfg.botToken);
@@ -688,6 +700,14 @@ async function main() {
     case 'topics':
       await runTopics(args[0] || 'list');
       break;
+
+    case 'daemon': {
+      const cfg = loadConfig();
+      console.log('🤖 Starting TgSync two-way Telegram daemon (Ctrl+C to stop)...');
+      console.log(`   Model: ${cfg.daemon?.defaultModel ?? 'flash'} · Poll timeout: ${cfg.daemon?.pollTimeoutSeconds ?? 4}s`);
+      await runDaemon(cfg);
+      break;
+    }
 
     case 'allowlist': {
       if (args.includes('--clear')) {

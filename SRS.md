@@ -1,8 +1,8 @@
 # Software Requirements Specification (SRS) — TgSync
 
 - **Project:** TgSync (`meksico/TgSync`)
-- **Version:** `1.0.0`
-- **Status:** Active Baseline
+- **Version:** `1.1.0`
+- **Status:** Active (`v1.1.0` Two-Way Control in progress)
 - **Architecture:** Zero-Daemon Hook-Driven Bridge ([ARCHITECTURE.md](ARCHITECTURE.md))
 - **WBS & Delivery Ledger:** [WBS.md](WBS.md) · [GitHub Project Board](https://github.com/users/meksico/projects/8)
 
@@ -59,11 +59,11 @@
 | `REQ-SEC-002` | Validate incoming Telegram callbacks and text replies against `TELEGRAM_ALLOWED_USER_IDS` (auto-configured to owner User ID when linking a group/supergroup) and `pending.chatId`. | `#1`, `#5`, `#6`, `#14` | Implemented |
 | `REQ-SEC-003` | Allow read-only access to Antigravity built-in skills (`~/.gemini/antigravity/builtin`) while keeping outside-workspace writes/edits gated. | `#1`, `#2`, `#3` | Implemented |
 
-### 2.5 Planned Two-Way Control (`Epic #3`)
+### 2.5 Two-Way Telegram Control (`Epic #15`)
 
 | Requirement ID | Specification | WBS Mapping | Status |
 | :--- | :--- | :--- | :--- |
-| `REQ-TWOWAY-001` | Optional local Telegram listener daemon sharing `.state/poller.lock` to route new user prompts from a project's Topic into Antigravity's `ConversationService`. | `#15`, `#16`, `#17` | Planned (`v1.1.0`) |
+| `REQ-TWOWAY-001` | Optional local Telegram listener daemon (`npm run daemon`) sharing `.state/poller.lock` with `PreToolUse` hooks to route authorized Telegram Topic prompts into Antigravity's loopback `ConversationService` (`CreateConversation`) using captured runtime context (`.state/runtime.json`). | `#15`, `#16`, `#17` | Implemented |
 | `REQ-TWOWAY-002` | Support Telegram slash commands (`/status`, `/new`, `/cancel`) and optional local voice-note transcription per project Topic. | `#15`, `#16`, `#18` | Planned (`v1.1.0`) |
 
 ---
@@ -72,4 +72,5 @@
 
 | Version | Date | Author | Summary |
 | :--- | :--- | :--- | :--- |
+| `1.1.0` | `2026-11-30` | `meksico` | Implemented `REQ-TWOWAY-001` (`#17`): cooperative two-way Telegram daemon (`src/daemon.mjs`), runtime registry (`src/runtime.mjs`), and loopback `ConversationService` client (`src/antigravity.mjs`). |
 | `1.0.0` | `2026-11-30` | `meksico` | Baseline SRS created covering shipped `v1.0.0` confirmation bridge, 6-hook conversation mirroring, per-project Topic routing, and planned `v1.1.0` two-way control (`#1`–`#18`). |

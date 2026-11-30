@@ -1,8 +1,8 @@
-# TgSync Architecture (`v1.0.0`)
+# TgSync Architecture (`v1.1.0`)
 
 ## 1. Architectural Principles
 
-- **Zero-Daemon On-Demand Execution:** TgSync runs exclusively as short-lived Node.js 20+ subprocesses invoked by Google Antigravity's 6 native lifecycle hooks (`SessionStart`, `PreInvocation`, `PreToolUse`, `PostToolUse`, `PostInvocation`, `Stop`).
+- **Zero-Daemon Hook Execution + Optional Two-Way Daemon:** Core confirmation bridging and live mirroring run as short-lived Node.js 20+ subprocesses invoked by Google Antigravity's 6 native lifecycle hooks (`SessionStart`, `PreInvocation`, `PreToolUse`, `PostToolUse`, `PostInvocation`, `Stop`). An optional cooperative daemon (`npm run daemon`) adds two-way prompt injection from Telegram Topics.
 - **Zero External Runtime Dependencies:** Built strictly on Node.js built-ins (`node:fs`, `node:path`, `node:os`, `node:crypto`, `node:child_process`, `node:readline/promises`, global `fetch`).
 - **Fail-Safe Agent Loop Protection:** `src/hook.mjs` isolates `stdout` exclusively for Antigravity's strict `protojson` decision contract (`{}`, `{"decision":"allow|auto_approve|deny|force_ask"}`, `{"decision":"stop"}`). Streaming errors log only to `stderr` and never block or crash Antigravity.
 - **File-Locked Multi-Process Coordination:** Because Antigravity runs parallel tool calls concurrently, all shared local state (`.state/poller.lock`, `.state/topics.lock`, `.state/cursors/<conv>.lock`) uses atomic `O_EXCL` (`wx`) file locks with PID liveness and stale-lock recovery.
@@ -20,6 +20,7 @@
 | **Topic Router** | [src/routing.mjs](src/routing.mjs) | Resolves per-project Telegram targets (`manual` > `auto_topics` > `default`), creates/caches forum topics, and recovers deleted threads |
 | **Transcript Sync** | [src/transcript.mjs](src/transcript.mjs) | Reads `transcript.jsonl` + `transcript_full.jsonl`, deduplicates `PreInvocation` `lastUserInput`, slices first attach (`backfillOnAttach`), emits questions/answers/tool updates |
 | **Confirmation Broker** | [src/broker.mjs](src/broker.mjs) | Single-leader `getUpdates` polling loop, inline Approve/Deny/Session/IDE callbacks, reply-to-card feedback, shared `last_chat_event.json` handover |
+| **Two-Way Daemon & LS Client** | [src/daemon.mjs](src/daemon.mjs), [src/runtime.mjs](src/runtime.mjs), [src/antigravity.mjs](src/antigravity.mjs) | Cooperative `poller.lock` listener, `.state/runtime.json` endpoint/project capture, loopback `ConversationService` Connect client |
 | **Markdown & Transport** | [src/markdown.mjs](src/markdown.mjs), [src/telegram.mjs](src/telegram.mjs) | Balanced code-fence splitting (`<= 4096` chars), Markdown-to-Telegram HTML escaping, HTTP 429 retry, entity-parse plain-text fallback |
 | **Hook Installer** | [src/installer.mjs](src/installer.mjs) | Non-destructive merge/removal of `tgsync` in `~/.gemini/config/hooks.json` or `.agents/hooks.json` with `.bak` backup |
 

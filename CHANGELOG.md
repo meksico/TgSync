@@ -4,7 +4,15 @@ All notable changes to **TgSync** are documented in this file following [Semanti
 
 ## [Unreleased]
 
-- Planned `v1.1.0` two-way Telegram daemon (`#15`, `#16`, `#17`, `#18`).
+- Planned `v1.1.0` voice-note transcription & slash commands (`#18`).
+
+## [1.1.0] — 2026-11-30
+
+### Added
+- **Two-Way Telegram Daemon (`#17`, `REQ-TWOWAY-001`):**
+  - Cooperative Telegram listener (`npm run daemon`, `src/daemon.mjs`) sharing `.state/poller.lock` with `PreToolUse` confirmation hooks and dispatching `processUpdates` before routing unhandled Topic messages.
+  - Runtime context registry (`src/runtime.mjs`) capturing `ANTIGRAVITY_LS_ADDRESS`, `ANTIGRAVITY_CSRF_TOKEN`, and workspace `projectId` per `(chatId, messageThreadId)` into `.state/runtime.json`.
+  - Loopback-validated Connect HTTP+JSON client (`src/antigravity.mjs`) for Antigravity `ConversationService` (`CreateConversation`, `ListConversations`, `GetConversation`).
 
 ## [1.0.0] — 2026-11-30
 

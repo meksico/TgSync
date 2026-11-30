@@ -4,32 +4,32 @@
 ## 0. Project Executive Summary Card
 
 > **Project:** `TgSync` · **Archetype:** `cli-tooling` · **Status:** `ACTIVE` · **Milestone:** `v1.0.0`  
-> **Navigation:** [Global Portfolio (`PORTFOLIO.md`)](https://github.com/meksico/agentic-library/blob/main/PORTFOLIO.md) · [SRS Baseline](./SRS.md) · [Telemetry Ledger](./.wbs/telemetry.jsonl) · **Last Synced:** `2026-11-30 16:44 UTC`
+> **Navigation:** [Global Portfolio (`PORTFOLIO.md`)](https://github.com/meksico/agentic-library/blob/main/PORTFOLIO.md) · [SRS Baseline](./SRS.md) · [Telemetry Ledger](./.wbs/telemetry.jsonl) · **Last Synced:** `2026-11-30 17:03 UTC`
 
 | Delivery & Velocity | Value | PM / PO Health Score | Value | Band |
 | :--- | :--- | :--- | :---: | :---: |
-| **Progress (`SP`)** | `███████▌░░` `76.2%` (`32 / 42 SP` · `8/10` stories) | **Value Delivery Ratio (`VDR`)** | `Pending` | `PENDING` |
-| **Active Speed** | *Pending (starts with next metered story)* | **Governance Overhead Tax (`OHT`)** | `Pending` | `PENDING` |
-| **Unit Economics** | *Unlocks on 1st metered story* | **Rework Ratio (`RWR`)** | `Pending` | `PENDING` |
-| **Total Spend (TCO)** | `0` *(pre-telemetry baseline)* | **Cost Perf. Index (`CPI`)** | `Pending (<3 stories)` | `PENDING` |
-| **Remaining Forecast** | ~2.5h · ~$3.32 (~global) | **Calibration Source** | `Global (29 stories)` | `PENDING` |
+| **Progress (`SP`)** | `█████████░` `88.1%` (`37 / 42 SP` · `9/10` stories) | **Value Delivery Ratio (`VDR`)** | `81.8%` | `GREEN` |
+| **Active Speed** | `1.1 min/SP` (`56.78 SP/hr`) | **Governance Overhead Tax (`OHT`)** | `14.5%` | `GREEN` |
+| **Unit Economics** | Pure `~$0.32/SP` · Loaded TCO `~$0.32/SP` | **Rework Ratio (`RWR`)** | `3.8%` | `GREEN` |
+| **Total Spend (TCO)** | `4.30M` tok (`43k/4.23M/24k`) · `~$1.60` · Cache `99.0%` | **Cost Perf. Index (`CPI`)** | `Pending (<3 stories)` | `PENDING` |
+| **Remaining Forecast** | ~1.2h · ~$1.66 (~global) | **Calibration Source** | `Global (30 stories)` | `RED` |
 
 | Cost Decomposition Bucket | Absolute Tokens | API-Eq. USD | Share (`%`) | Distribution | Band |
 | :--- | :---: | :---: | :---: | :--- | :---: |
-| **1. Planning & Discovery** *(SRS, arch, reading, plans)* | `0` | `—` | `0.0%` | `░░░░░░░░░░` | `PENDING` |
-| **2. Delivery & Coding** *(production code, UI, first-pass tests)* | `0` | `—` | `0.0%` | `░░░░░░░░░░` | `PENDING` |
-| **3. Verification & Rework** *(QA runs, test-fix loops, bugs)* | `0` | `—` | `0.0%` | `░░░░░░░░░░` | `PENDING` |
-| **4. Governance & Ops** *(global rules, WBS/GitHub sync, git)* | `0` | `—` | `0.0%` | `░░░░░░░░░░` | `PENDING` |
-| **Total Project TCO (`Direct + Overhead`)** | **`0`** | **`—`** | `0.0%` | `░░░░░░░░░░` | **`PENDING`** |
+| **1. Planning & Discovery** *(SRS, arch, reading, plans)* | `1.95M` | `~$0.68` | `42.5%` | `████░░░░░░` | `RED` |
+| **2. Delivery & Coding** *(production code, UI, first-pass tests)* | `1.58M` | `~$0.63` | `39.3%` | `████░░░░░░` | `AMBER` |
+| **3. Verification & Rework** *(QA runs, test-fix loops, bugs)* | `148k` | `~$0.06` | `3.8%` | `▌░░░░░░░░░` | `GREEN` |
+| **4. Governance & Ops** *(global rules, WBS/GitHub sync, git)* | `624k` | `~$0.23` | `14.5%` | `█▌░░░░░░░░` | `GREEN` |
+| **Total Project TCO (`Direct + Overhead`)** | **`4.30M`** | **`~$1.60`** | `100.0%` | `██████████` | **`RED`** |
 <!-- WBS-SUMMARY-CARD:END -->
 
 ---
 
 ## 1. Executive Status Board
 
-- **Active Target:** [`#17` — Local Telegram daemon routing topic replies to Antigravity ConversationService](https://github.com/meksico/TgSync/issues/17) (`READY` · `5 SP` · `v1.1.0`)
-- **Next Up (Queued):** [`#18` — Voice-note transcription & slash commands (`/status`, `/cancel`, `/new`)](https://github.com/meksico/TgSync/issues/18) (`BACKLOG` · `5 SP` · `v1.1.0`)
-- **Last Completed:** `v1.0.0` Baseline (`#1`–`#14` · `32 SP` shipped, `28/28` automated tests passing)
+- **Active Target:** [`#18` — Voice-note transcription & slash commands (`/status`, `/cancel`, `/new`)](https://github.com/meksico/TgSync/issues/18) (`BACKLOG` · `5 SP` · `v1.1.0`)
+- **Next Up (Queued):** Complete Story `#18` (`5 SP`) to close Feature `#16` & Epic `#15` (`v1.1.0`)
+- **Last Completed:** [`#17` — Local Telegram daemon routing topic replies to Antigravity ConversationService](https://github.com/meksico/TgSync/issues/17) (`5 SP` · `DONE`)
 - **GitHub Project Board:** [TgSync Delivery Board (#8)](https://github.com/users/meksico/projects/8)
 - **Canonical Specification:** [SRS.md](SRS.md) · [ARCHITECTURE.md](ARCHITECTURE.md)
 
@@ -41,8 +41,8 @@
 | :--- | :--- | :---: | :---: | :---: | :---: |
 | [`#1`](https://github.com/meksico/TgSync/issues/1) Interactive Telegram Confirmation Bridge | `REQ-CONF-001..005`, `REQ-SEC-001..003` | `v1.0.0` | `Σ 16` | `16` | `DONE` |
 | [`#8`](https://github.com/meksico/TgSync/issues/8) Live Conversation Mirroring & Multi-Project Topic Streams | `REQ-STREAM-001..006`, `REQ-ROUTING-001..004`, `REQ-SETUP-001..002` | `v1.0.0` | `Σ 16` | `16` | `DONE` |
-| [`#15`](https://github.com/meksico/TgSync/issues/15) Two-Way Telegram Control & Production Hardening | `REQ-TWOWAY-001..002` | `v1.1.0` | `Σ 10` | `0` | `READY` |
-| **Total** | **3 Epics · 5 Features · 10 Stories** | — | **42 SP** | **32 SP** | **76.2%** |
+| [`#15`](https://github.com/meksico/TgSync/issues/15) Two-Way Telegram Control & Production Hardening | `REQ-TWOWAY-001..002` | `v1.1.0` | `Σ 10` | `5` | `IN PROGRESS` |
+| **Total** | **3 Epics · 5 Features · 10 Stories** | — | **42 SP** | **37 SP** | **88.1%** |
 
 ---
 
@@ -64,7 +64,7 @@
 | [`#12`](https://github.com/meksico/TgSync/issues/12) | **[FEAT] Per-Project Telegram Topic Routing** (Parent: `#8`) | Feature | P0 - Critical | Σ 8 | DONE | N/A (pre-telemetry) | v1.0.0 |
 | [`#13`](https://github.com/meksico/TgSync/issues/13) | Auto-topic creation, recovery & manual project routing overrides (`REQ-ROUTING-001..004`) | Story | P0 - Critical | 5 | DONE | N/A (pre-telemetry) | v1.0.0 |
 | [`#14`](https://github.com/meksico/TgSync/issues/14) | Interactive Forum Group / Threaded DM setup wizard & stream simulator (`REQ-SETUP-001`, `REQ-SETUP-002`) | Story | P0 - Critical | 3 | DONE | N/A (pre-telemetry) | v1.0.0 |
-| [`#15`](https://github.com/meksico/TgSync/issues/15) | **[EPIC] Two-Way Telegram Control & Production Hardening** (`REQ-TWOWAY-*`) | Epic | P1 - High | Σ 10 | READY | — | v1.1.0 |
-| [`#16`](https://github.com/meksico/TgSync/issues/16) | **[FEAT] Two-Way Prompt Injection from Telegram Topics** (Parent: `#15`) | Feature | P1 - High | Σ 10 | READY | — | v1.1.0 |
-| [`#17`](https://github.com/meksico/TgSync/issues/17) | Local Telegram daemon routing topic replies to Antigravity ConversationService (`REQ-TWOWAY-001`) | Story | P1 - High | 5 | READY | — | v1.1.0 |
+| [`#15`](https://github.com/meksico/TgSync/issues/15) | **[EPIC] Two-Way Telegram Control & Production Hardening** (`REQ-TWOWAY-*`) | Epic | P1 - High | Σ 10 | IN PROGRESS | — | v1.1.0 |
+| [`#16`](https://github.com/meksico/TgSync/issues/16) | **[FEAT] Two-Way Prompt Injection from Telegram Topics** (Parent: `#15`) | Feature | P1 - High | Σ 10 | IN PROGRESS | — | v1.1.0 |
+| [`#17`](https://github.com/meksico/TgSync/issues/17) | Local Telegram daemon routing topic replies to Antigravity ConversationService (`REQ-TWOWAY-001`) | Story | P1 - High | 5 | DONE | — | v1.1.0 |
 | [`#18`](https://github.com/meksico/TgSync/issues/18) | Voice-note transcription & slash commands (`/status`, `/cancel`, `/new`) in Telegram (`REQ-TWOWAY-002`) | Story | P2 - Medium | 5 | BACKLOG | — | v1.1.0 |

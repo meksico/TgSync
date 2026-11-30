@@ -5,6 +5,7 @@ import { evaluateToolCall } from './policy.mjs';
 import { createTelegramClient, formatSessionStartHtml } from './telegram.mjs';
 import { requestTelegramConfirmation } from './broker.mjs';
 import { resolveTelegramTarget, sendMessageWithTopicRecovery } from './routing.mjs';
+import { recordAntigravityRuntime } from './runtime.mjs';
 import {
   getWorkspaceLabel,
   mirrorStopError,
@@ -169,6 +170,16 @@ async function main() {
     } catch (err) {
       console.error('[tgsync] Target routing fallback:', err?.message || err);
     }
+  }
+
+  if (target?.chatId) {
+    await safeStream('runtime', () =>
+      recordAntigravityRuntime({
+        payload: inputPayload,
+        target,
+        stateDir: config.stateDir,
+      })
+    );
   }
 
   switch (event) {

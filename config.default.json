@@ -2,6 +2,10 @@
   "timeoutSeconds": 280,
   "hookTimeoutSeconds": 300,
   "onTimeout": "ide",
+  "daemon": {
+    "defaultModel": "flash",
+    "pollTimeoutSeconds": 4
+  },
   "routing": {
     "mode": "auto_topics",
     "defaultThreadId": null,

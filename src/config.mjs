@@ -11,6 +11,7 @@ export const RESPONSES_DIR = path.join(STATE_DIR, 'responses');
 export const CURSORS_DIR = path.join(STATE_DIR, 'cursors');
 export const TOPICS_FILE = path.join(STATE_DIR, 'topics.json');
 export const TOPICS_LOCK_FILE = path.join(STATE_DIR, 'topics.lock');
+export const RUNTIME_FILE = path.join(STATE_DIR, 'runtime.json');
 export const GRANTS_FILE = path.join(STATE_DIR, 'grants.json');
 export const OFFSET_FILE = path.join(STATE_DIR, 'offset.json');
 export const POLLER_LOCK_FILE = path.join(STATE_DIR, 'poller.lock');
@@ -159,6 +160,22 @@ export function loadConfig(overrides = {}) {
     routing.defaultThreadId = Number.isInteger(parsedThreadId) && parsedThreadId > 0 ? parsedThreadId : null;
   }
 
+  const daemon = {
+    defaultModel: 'flash',
+    pollTimeoutSeconds: 4,
+    ...(defaultCfg.daemon ?? {}),
+    ...(localCfg.daemon ?? {}),
+    ...(overrides.daemon ?? {}),
+  };
+  const envDaemonModel = getEnv('TGSYNC_DAEMON_MODEL').trim();
+  if (envDaemonModel) {
+    daemon.defaultModel = envDaemonModel;
+  }
+  const parsedPoll = Number.parseInt(String(daemon.pollTimeoutSeconds ?? 4), 10);
+  daemon.pollTimeoutSeconds = Number.isInteger(parsedPoll)
+    ? Math.min(25, Math.max(1, parsedPoll))
+    : 4;
+
   return {
     rootDir: overrides.rootDir ?? ROOT_DIR,
     stateDir: overrides.stateDir ?? STATE_DIR,
@@ -168,6 +185,7 @@ export function loadConfig(overrides = {}) {
     timeoutSeconds,
     hookTimeoutSeconds,
     onTimeout,
+    daemon,
     routing,
     stream,
     triggers,

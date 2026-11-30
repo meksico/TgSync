@@ -75,6 +75,20 @@ Set `"mode": "single"` (or `TGSYNC_ROUTING_MODE=single`) to disable auto-topic c
 
 ---
 
+## Two-Way Telegram Daemon (`npm run daemon`)
+
+Want to start new Antigravity tasks directly from your phone while away from your desk? Run:
+
+```bash
+npm run daemon
+```
+
+- Shares `.state/poller.lock` with `PreToolUse` confirmation hooks (no `409 Conflict`).
+- Processes any pending `[✅ Approve]` / `[❌ Deny]` confirmation buttons or card replies first, then routes new Telegram Topic messages to `ConversationService.CreateConversation` on loopback `ANTIGRAVITY_LS_ADDRESS` for that workspace.
+- **Security:** Group/Forum prompts are only accepted from `TELEGRAM_ALLOWED_USER_IDS` (automatically locked to your user ID during `npm run setup-topics`). Send at least one turn in an Antigravity workspace first so TgSync captures its `ANTIGRAVITY_LS_ADDRESS`, token, and project ID into `.state/runtime.json`.
+
+---
+
 ## Streaming & Confirmation Configuration
 
 Configured in `config.default.json` (override locally in `config.local.json` or `.env` without touching git):
@@ -119,6 +133,7 @@ npm run simulate              # Send a simulated confirmation card to Telegram
 npm run simulate-stream       # Simulate full SessionStart -> PreInvocation -> PostToolUse -> Stop stream
 npm run setup-topics          # Guided setup for a Telegram Forum Group or Bot Threaded Mode
 npm run topics                # List active project-to-topic mappings (add `clear` to reset cache)
+npm run daemon                # Run cooperative two-way Telegram daemon (Topic prompts -> Antigravity)
 npm run install-hook          # Install all 6 lifecycle hooks globally (~/.gemini/config/hooks.json)
 npm run install-workspace     # Install all 6 lifecycle hooks in current workspace (.agents/hooks.json)
 npm run uninstall-hook        # Remove TgSync from global ~/.gemini/config/hooks.json
