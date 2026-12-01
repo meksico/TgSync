@@ -14,6 +14,7 @@ function runHookProcess(stdinJson, extraArgs = [], env = {}) {
       stdio: ['pipe', 'pipe', 'pipe'],
       env: {
         ...process.env,
+        TGSYNC_ACP_MANAGED: '',
         TELEGRAM_BOT_TOKEN: '',
         TELEGRAM_CHAT_ID: '',
         ...env,
