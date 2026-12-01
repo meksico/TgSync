@@ -66,6 +66,17 @@ export function generateSystemdUnit({
   ].join('\n');
 }
 
+export function buildSystemctlEnv(env = process.env) {
+  if (env.XDG_RUNTIME_DIR || typeof process.getuid !== 'function') {
+    return env;
+  }
+  const candidate = `/run/user/${process.getuid()}`;
+  if (fs.existsSync(path.join(candidate, 'bus'))) {
+    return { ...env, XDG_RUNTIME_DIR: candidate };
+  }
+  return env;
+}
+
 export function installSystemdService({
   rootDir = ROOT_DIR,
   nodePath = process.execPath,
@@ -87,9 +98,10 @@ export function installSystemdService({
   let systemctlActive = false;
   let systemctlError = '';
   if (enableNow) {
+    const sysEnv = buildSystemctlEnv();
     try {
-      execImpl('systemctl', ['--user', 'daemon-reload'], { stdio: 'pipe' });
-      execImpl('systemctl', ['--user', 'enable', '--now', SYSTEMD_SERVICE_NAME], { stdio: 'pipe' });
+      execImpl('systemctl', ['--user', 'daemon-reload'], { stdio: 'pipe', env: sysEnv });
+      execImpl('systemctl', ['--user', 'enable', '--now', SYSTEMD_SERVICE_NAME], { stdio: 'pipe', env: sysEnv });
       systemctlActive = true;
     } catch (err) {
       systemctlError = String(err?.stderr?.toString?.() || err?.message || err).trim();
@@ -109,9 +121,10 @@ export function uninstallSystemdService({
   execImpl = execFileSync,
 } = {}) {
   const unitPath = getSystemdUnitPath(homeDir);
+  const sysEnv = buildSystemctlEnv();
   if (process.platform === 'linux') {
     try {
-      execImpl('systemctl', ['--user', 'disable', '--now', SYSTEMD_SERVICE_NAME], { stdio: 'pipe' });
+      execImpl('systemctl', ['--user', 'disable', '--now', SYSTEMD_SERVICE_NAME], { stdio: 'pipe', env: sysEnv });
     } catch {
       // Ignore if not loaded
     }
@@ -123,7 +136,7 @@ export function uninstallSystemdService({
   }
   if (process.platform === 'linux') {
     try {
-      execImpl('systemctl', ['--user', 'daemon-reload'], { stdio: 'pipe' });
+      execImpl('systemctl', ['--user', 'daemon-reload'], { stdio: 'pipe', env: sysEnv });
     } catch {
       // Ignore
     }
@@ -144,6 +157,7 @@ export function inspectSystemdService({
     const out = execImpl('systemctl', ['--user', 'is-active', SYSTEMD_SERVICE_NAME], {
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'pipe'],
+      env: buildSystemctlEnv(),
     });
     const state = String(out ?? '').trim();
     return { installed: true, active: state === 'active', state, unitPath };
