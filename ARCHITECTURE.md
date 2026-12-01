@@ -1,11 +1,12 @@
-# TgSync Architecture (`v1.1.1`)
+# TgSync Architecture (`v2.0.0`)
 
 ## 1. Architectural Principles
 
-- **Zero-Daemon Hook Execution + Optional Two-Way Daemon:** Core confirmation bridging and live mirroring run as short-lived Node.js 20+ subprocesses invoked by Google Antigravity's 6 native lifecycle hooks (`SessionStart`, `PreInvocation`, `PreToolUse`, `PostToolUse`, `PostInvocation`, `Stop`). An optional cooperative daemon (`npm run daemon`) adds two-way prompt injection from Telegram Topics.
-- **Zero External Runtime Dependencies:** Built strictly on Node.js built-ins (`node:fs`, `node:path`, `node:os`, `node:crypto`, `node:child_process`, `node:readline/promises`, global `fetch`).
-- **Fail-Safe Agent Loop Protection:** `src/hook.mjs` isolates `stdout` exclusively for Antigravity's strict `protojson` decision contract (`{}`, `{"decision":"allow|auto_approve|deny|force_ask"}`, `{"decision":"stop"}`). Streaming errors log only to `stderr` and never block or crash Antigravity.
-- **File-Locked Multi-Process Coordination:** Because Antigravity runs parallel tool calls concurrently, all shared local state (`.state/poller.lock`, `.state/topics.lock`, `.state/cursors/<conv>.lock`) uses atomic `O_EXCL` (`wx`) file locks with PID liveness and stale-lock recovery.
+- **ACP-First Single Host (`agy acp`):** TgSync runs as a native **Agent Client Protocol (JSON-RPC 2.0 over stdio)** client supervising Google Antigravity's official `agy acp` server directly. There is **no terminal TUI** and **no split-brain** between terminal and Telegram: 100% of responses, permissions, and interactive option prompts flow through Telegram.
+- **Zero-SSH, Reboot-Safe Operation:** Uses `agy`'s persisted local authentication (`~/.gemini/antigravity-cli/`) directly — no `ANTIGRAVITY_LS_ADDRESS` / `CSRF_TOKEN` capture, no open laptop required, and installs cleanly as a `systemd --user` background service (`npm run install-service`).
+- **Zero External Runtime Dependencies:** Built strictly on Node.js 20+ built-ins (`node:fs`, `node:path`, `node:os`, `node:crypto`, `node:child_process`, `node:readline/promises`, global `fetch`).
+- **Hexagonal Separation:** Transport adapters (`src/acp-client.mjs`, `src/telegram.mjs`), state persistence (`src/session-store.mjs`, `src/config.mjs`), formatting (`src/markdown.mjs`), orchestration (`src/acp-daemon.mjs`), and CLI/service presentation (`bin/tgsync.mjs`, `src/service.mjs`) are cleanly decoupled for deterministic unit and integration testing.
+- **Hook Isolation Invariant:** `src/acp-client.mjs` injects `TGSYNC_ACP_MANAGED=1` into the `agy acp` subprocess, and `src/hook.mjs` immediately no-ops when `TGSYNC_ACP_MANAGED=1` — guaranteeing zero double-gating even if legacy hooks remain installed.
 
 ---
 
@@ -13,46 +14,44 @@
 
 | Layer | File(s) | Responsibility |
 | :--- | :--- | :--- |
-| **CLI & Setup** | [bin/tgsync.mjs](bin/tgsync.mjs) | Interactive setup (`setup`, `setup-topics`), hook installation, `status`, `capture-runtime`, `daemon`, `simulate`, `simulate-stream`, `topics`, `allowlist` |
-| **Hook Entrypoint** | [src/hook.mjs](src/hook.mjs) | `--event` router, strict `stdout` guard, signal safety, error isolation |
-| **Config & State** | [src/config.mjs](src/config.mjs), [config.default.json](config.default.json) | `.env` + JSON config merging, `stream` & `routing` validation, session/permanent grant persistence |
-| **Policy Engine** | [src/policy.mjs](src/policy.mjs) | Evaluates `PreToolUse` calls for sandbox bypass, daemons, destructive commands, outside-workspace access, and sensitive files |
-| **Topic Router** | [src/routing.mjs](src/routing.mjs) | Resolves per-project Telegram targets (`manual` > `auto_topics` > `default`), creates/caches forum topics, and recovers deleted threads |
-| **Transcript Sync** | [src/transcript.mjs](src/transcript.mjs) | Reads `transcript.jsonl` + `transcript_full.jsonl`, deduplicates `PreInvocation` `lastUserInput`, slices first attach (`backfillOnAttach`), emits questions/answers/tool updates |
-| **Confirmation Broker** | [src/broker.mjs](src/broker.mjs) | Single-leader `getUpdates` polling loop, inline Approve/Deny/Session/IDE callbacks, reply-to-card feedback, shared `last_chat_event.json` handover |
-| **Two-Way Daemon & LS Client** | [src/daemon.mjs](src/daemon.mjs), [src/runtime.mjs](src/runtime.mjs), [src/antigravity.mjs](src/antigravity.mjs) | Cooperative `poller.lock` listener, `.state/runtime.json` endpoint/project capture, loopback `ConversationService` Connect client |
-| **Markdown & Transport** | [src/markdown.mjs](src/markdown.mjs), [src/telegram.mjs](src/telegram.mjs) | Balanced code-fence splitting (`<= 4096` chars), Markdown-to-Telegram HTML escaping, HTTP 429 retry, entity-parse plain-text fallback |
-| **Hook Installer** | [src/installer.mjs](src/installer.mjs) | Non-destructive merge/removal of `tgsync` in `~/.gemini/config/hooks.json` or `.agents/hooks.json` with `.bak` backup |
+| **CLI & Service Ops** | [bin/tgsync.mjs](bin/tgsync.mjs), [src/service.mjs](src/service.mjs) | `setup`, `daemon`, `status` (full runtime diagnostics), `install-service`, `uninstall-service`, `topics`, legacy hook uninstall |
+| **ACP Host Orchestrator** | [src/acp-daemon.mjs](src/acp-daemon.mjs) | Telegram long-poll loop, auth guard, slash command router, per-topic turn orchestration, `session/request_permission` inline cards, `ask_question` interactive option pickers, compact live status editor, image prompt ingestion |
+| **ACP Protocol Adapter** | [src/acp-client.mjs](src/acp-client.mjs) | Spawns/supervises `agy acp`, JSON-RPC 2.0 stdio framing, request/response correlation, `session/*` RPCs, permission responses, crash recovery |
+| **Session & Workspace Store** | [src/session-store.mjs](src/session-store.mjs) | Atomic persistence of per-chat/topic active `sessionId`, `cwd`, model/mode/effort/verbosity prefs (`.state/acp_sessions.json`), and workspace discovery |
+| **Config & Secrets** | [src/config.mjs](src/config.mjs), [config.default.json](config.default.json) | `.env` + `config.default.json` + `config.local.json` merging, `acp` settings (`defaultMode`, `verbosity`, `projectsRoot`, `agyBin`) |
+| **Markdown & Telegram Transport** | [src/markdown.mjs](src/markdown.mjs), [src/telegram.mjs](src/telegram.mjs) | Balanced code-fence HTML chunking (`<= 4096` chars), Telegram Bot API (`sendMessage`, `editMessageText` w/ inline keyboards, `deleteMessage`, `answerCallbackQuery`, `sendChatAction`, `setMyCommands`, `getFile` / download), `429` retry, plain-text fallback |
+| **Legacy Hook Bridge (Optional/Deprecated)** | [src/hook.mjs](src/hook.mjs), [src/policy.mjs](src/policy.mjs), [src/broker.mjs](src/broker.mjs), [src/transcript.mjs](src/transcript.mjs), [src/installer.mjs](src/installer.mjs) | Retained with `TGSYNC_ACP_MANAGED=1` bypass guard and `antigravity-cli` path fix; disabled by default in `v2.0.0` |
 
 ---
 
-## 3. Data Flow Diagram
+## 3. Data Flow Diagram (`v2.0.0`)
 
 ```text
-Antigravity Lifecycle Hook (stdin JSON)
-        │
-        ▼
-  [src/hook.mjs --event <Event>]
-        │
-        ├──► [src/routing.mjs] ──► .state/topics.json (+ topics.lock)
-        │         └─ resolves { chatId, messageThreadId }
-        │
-        ├──► (SessionStart / PreInvocation / PostToolUse / PostInvocation / Stop)
-        │         └─► [src/transcript.mjs] ──► .state/cursors/<conv>.json (+ .lock)
-        │                   └─► [src/markdown.mjs] ──► [src/telegram.mjs] ──► Telegram
-        │
-        └──► (PreToolUse)
-                  └─► [src/policy.mjs]
-                            ├── safe / granted ──► stdout: {"decision":"allow|auto_approve"}
-                            └── confirmation ────► [src/broker.mjs] (+ poller.lock)
-                                                        ├── Inline Button / Text Reply
-                                                        └── stdout: {"decision":"auto_approve|deny|allow|force_ask"}
+Telegram User (Mobile / Desktop — No Laptop / No SSH)
+   │  text / photo / slash command / inline button tap / card reply
+   ▼
+[src/acp-daemon.mjs]  (poller.lock + offset.json + daemon.pid)
+   ├── Slash commands (/status, /project, /sessions, /new, /cancel, /model, /mode, /effort, /verbose)
+   │      └─► [src/session-store.mjs] (.state/acp_sessions.json) + ACP session/* RPCs
+   ├── Prompt / Photo / Option Answer
+   │      └─► [src/acp-client.mjs] ──stdin JSON-RPC──► [agy acp (TGSYNC_ACP_MANAGED=1)]
+   │                                                          │
+   │  ◄── stdout JSON-RPC notifications & requests ───────────┘
+   ├── session/update (tool_call / tool_call_update)
+   │      ├─► name === "ask_question" ──► Interactive Telegram Option Picker (inline buttons)
+   │      └─► other tools ──────────────► Compact Live Status (single throttled edited message)
+   ├── session/request_permission (100% of edit/command/tool approvals, unlimited wait)
+   │      └─► Inline Permission Card ([Allow] [Allow Always] [Deny] + Reply-with-feedback)
+   │          └─► User tap/reply ──► JSON-RPC response { outcome: { outcome: "selected", optionId } }
+   └── session/update (agent_message_chunk) + end_turn
+          └─► [src/markdown.mjs] ──► [src/telegram.mjs] ──► Full HTML Agent Reply in Telegram
 ```
 
 ---
 
 ## 4. Security Invariants
 
-1. **Credentials Protection:** `.env`, `.state/`, and `config.local.json` are git-ignored and created with `0o600`/`0o700` permissions. `src/policy.mjs` hard-gates any agent attempt to read or modify TgSync secrets or `hooks.json` (`deferDecision: "force_ask"`, no session grant allowed).
-2. **Sender Authorization:** `src/broker.mjs` validates `chatId` against each pending confirmation's target chat (`pending.chatId`) and enforces `TELEGRAM_ALLOWED_USER_IDS` when configured (automatically populated during group/forum setup).
-3. **No Broad Shell Grants:** `extractSafeCommandPrefix` refuses to generate session-grant suggestions for compound commands (`&&`, `;`, `|`, `$()`, redirects) or high-risk binaries (`rm`, `sudo`, `sh`, `bash`, `osascript`, etc.).
+1. **Credentials Protection:** `.env`, `.state/`, and `config.local.json` are git-ignored and written with `0o600`/`0o700` permissions.
+2. **Sender Authorization:** `src/acp-daemon.mjs` enforces strict chat + user authorization (`TELEGRAM_ALLOWED_USER_IDS` required in groups/supergroups, exact `TELEGRAM_CHAT_ID` check in DMs) on every message, command, photo, and inline button callback.
+3. **Default Safe Mode:** New sessions start in `mode: "default"` (ask before edits and commands in Telegram); users can explicitly switch to `accept-edits` or `plan` per topic via `/mode`.
+4. **Zero Split-Brain Guard:** `TGSYNC_ACP_MANAGED=1` ensures legacy hooks never intercept or silently pass ACP-managed tool calls.

@@ -266,11 +266,12 @@ export async function captureRuntimeFromEnv({
 }
 
 export function writeDaemonPid(
-  { pid = process.pid, lsAddress = '', model = 'flash' } = {},
+  { pid = process.pid, engine = 'acp', lsAddress = '', model = 'flash' } = {},
   pidFile = path.join(STATE_DIR, 'daemon.pid')
 ) {
   writeJsonAtomic(pidFile, {
     pid,
+    engine: String(engine || 'acp'),
     lsAddress: normalizeLsAddress(lsAddress),
     model: String(model || 'flash'),
     startedAt: Date.now(),
@@ -290,7 +291,7 @@ export function removeDaemonPid(
 export function readDaemonStatus(pidFile = path.join(STATE_DIR, 'daemon.pid')) {
   const data = readJsonSafe(pidFile, null);
   if (!data || !Number.isInteger(data.pid)) {
-    return { running: false, pid: null, startedAt: 0, lsAddress: '', model: '' };
+    return { running: false, pid: null, engine: '', startedAt: 0, lsAddress: '', model: '' };
   }
   const alive = isProcessAlive(data.pid);
   if (!alive) {
@@ -298,6 +299,7 @@ export function readDaemonStatus(pidFile = path.join(STATE_DIR, 'daemon.pid')) {
       running: false,
       stalePid: data.pid,
       pid: null,
+      engine: data.engine ?? '',
       startedAt: data.startedAt ?? 0,
       lsAddress: data.lsAddress ?? '',
       model: data.model ?? '',
@@ -306,6 +308,7 @@ export function readDaemonStatus(pidFile = path.join(STATE_DIR, 'daemon.pid')) {
   return {
     running: true,
     pid: data.pid,
+    engine: data.engine ?? '',
     startedAt: data.startedAt ?? 0,
     lsAddress: data.lsAddress ?? '',
     model: data.model ?? '',

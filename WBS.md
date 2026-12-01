@@ -27,9 +27,9 @@
 
 ## 1. Executive Status Board
 
-- **Active Target:** [`#18` — Voice-note transcription & slash commands (`/status`, `/cancel`, `/new`)](https://github.com/meksico/TgSync/issues/18) (`BACKLOG` · `5 SP` · `v1.1.0`)
-- **Next Up (Queued):** Complete Story `#18` (`5 SP`) to close Feature `#16` & Epic `#15` (`v1.1.0`)
-- **Last Completed:** [`#17` — Local Telegram daemon routing topic replies to Antigravity ConversationService](https://github.com/meksico/TgSync/issues/17) (`5 SP` · `DONE`)
+- **Active Target:** `v2.0.0` ACP-First Telegram-Only Engine (`REQ-ACP-001..007`) — **Implemented & Verified (`43/43` tests passing)**
+- **Next Up (Queued):** Cut over live machine from legacy daemon/hooks to `v2.0.0` ACP service (`npm run uninstall-hook` + `npm run install-service`), then optional Voice-note transcription (`#18`, `5 SP`)
+- **Last Completed:** `v2.0.0` ACP-First Engine (`src/acp-client.mjs`, `src/session-store.mjs`, `src/acp-daemon.mjs`, `src/service.mjs`)
 - **GitHub Project Board:** [TgSync Delivery Board (#8)](https://github.com/users/meksico/projects/8)
 - **Canonical Specification:** [SRS.md](SRS.md) · [ARCHITECTURE.md](ARCHITECTURE.md)
 

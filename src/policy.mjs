@@ -135,6 +135,7 @@ function getAllowedRoots(norm) {
     '/tmp',
     '/private/tmp',
     path.join(os.homedir(), '.gemini', 'antigravity', 'brain'),
+    path.join(os.homedir(), '.gemini', 'antigravity-cli', 'brain'),
   ];
   if (norm.artifactDirectoryPath) {
     roots.push(norm.artifactDirectoryPath);
@@ -407,7 +408,11 @@ export function evaluateToolCall(rawPayload, config, grants = { sessions: {}, pe
       }
 
       const effectiveRoots = isRead
-        ? [...allowedRoots, path.join(os.homedir(), '.gemini', 'antigravity', 'builtin')]
+        ? [
+            ...allowedRoots,
+            path.join(os.homedir(), '.gemini', 'antigravity', 'builtin'),
+            path.join(os.homedir(), '.gemini', 'antigravity-cli', 'builtin'),
+          ]
         : allowedRoots;
 
       if (norm.workspacePaths.length > 0 && !effectiveRoots.some((root) => isPathInside(targetPath, root, baseDir))) {

@@ -1,7 +1,7 @@
 {
   "name": "tgsync",
-  "version": "1.1.1",
-  "description": "Interactive Telegram confirmation bridge for Google Antigravity via PreToolUse hooks",
+  "version": "2.0.0",
+  "description": "ACP-first Telegram-only workspace and interactive permission/options host for Google Antigravity (agy)",
   "type": "module",
   "private": true,
   "engines": {
@@ -12,15 +12,17 @@
   },
   "scripts": {
     "setup": "node ./bin/tgsync.mjs setup",
+    "daemon": "node ./bin/tgsync.mjs daemon",
+    "status": "node ./bin/tgsync.mjs status",
+    "install-service": "node ./bin/tgsync.mjs install-service",
+    "uninstall-service": "node ./bin/tgsync.mjs uninstall-service",
+    "topics": "node ./bin/tgsync.mjs topics",
+    "setup-topics": "node ./bin/tgsync.mjs topics setup",
     "install-hook": "node ./bin/tgsync.mjs install --global",
     "install-workspace": "node ./bin/tgsync.mjs install --workspace .",
     "uninstall-hook": "node ./bin/tgsync.mjs uninstall --global",
-    "status": "node ./bin/tgsync.mjs status",
     "simulate": "node ./bin/tgsync.mjs simulate",
     "simulate-stream": "node ./bin/tgsync.mjs simulate-stream",
-    "topics": "node ./bin/tgsync.mjs topics",
-    "setup-topics": "node ./bin/tgsync.mjs topics setup",
-    "daemon": "node ./bin/tgsync.mjs daemon",
     "capture-runtime": "node ./bin/tgsync.mjs capture-runtime",
     "allowlist": "node ./bin/tgsync.mjs allowlist",
     "test": "node --test ./test/*.test.mjs"

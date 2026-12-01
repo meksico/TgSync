@@ -197,6 +197,193 @@ export function buildInlineKeyboard(requestId, grantSuggestion = null) {
   return { inline_keyboard: [row1, row2] };
 }
 
+function iconForPermissionKind(kind = '', optionId = '') {
+  const k = String(kind || optionId).toLowerCase();
+  if (k.includes('allow_always') || k.includes('always')) return '🔓';
+  if (k.includes('allow') || k.includes('approve')) return '✅';
+  if (k.includes('reject') || k.includes('deny') || k.includes('cancel')) return '❌';
+  return '🔘';
+}
+
+export function formatAcpPermissionHtml({ workspaceLabel, toolCall = {}, resolution = null }) {
+  const toolName = String(toolCall.name || toolCall.kind || 'tool');
+  const title = String(toolCall.title || '').trim();
+  const args = toolCall.args ?? toolCall.rawInput ?? {};
+
+  const lines = [
+    `🛡 <b>Permission Required</b>${formatWorkspaceTag(workspaceLabel)}`,
+    `<b>Tool:</b> <code>${escapeHtml(toolName)}</code>`,
+  ];
+
+  const summary = String(args.toolSummary ?? args.description ?? '').trim();
+  if (summary) {
+    lines.push(`<b>Summary:</b> ${escapeHtml(summary)}`);
+  }
+
+  const cmd = String(args.CommandLine ?? args.command ?? args.cmd ?? '').trim();
+  const filePath = String(
+    args.Path ?? args.TargetFile ?? args.AbsolutePath ?? args.file_path ?? ''
+  ).trim();
+  const preview = String(args.Replacement ?? args.Content ?? '').trim();
+
+  if (cmd) {
+    lines.push('', `<pre>${escapeHtml(truncateText(cmd, 2200))}</pre>`);
+  } else if (filePath) {
+    lines.push(`<b>Path:</b> <code>${escapeHtml(filePath)}</code>`);
+    if (preview) {
+      lines.push('', `<pre>${escapeHtml(truncateText(preview, 1200))}</pre>`);
+    }
+  } else if (title && title !== toolName) {
+    lines.push('', `<pre>${escapeHtml(truncateText(title, 1800))}</pre>`);
+  } else if (args && typeof args === 'object' && Object.keys(args).length > 0) {
+    lines.push('', `<pre>${escapeHtml(truncateText(JSON.stringify(args, null, 2), 1400))}</pre>`);
+  }
+
+  lines.push('');
+  if (!resolution) {
+    lines.push('<i>Tap a button below, or reply to this message with instructions to deny &amp; guide the agent.</i>');
+  } else {
+    const timeStr = new Date().toLocaleTimeString('en-GB', { hour12: false });
+    if (resolution.cancelled) {
+      lines.push(`🚫 <b>Cancelled</b> at ${timeStr}`);
+    } else if (resolution.feedback) {
+      lines.push(
+        `❌ <b>${escapeHtml(resolution.optionName || 'Denied')}</b> at ${timeStr}\n` +
+        `<b>Feedback:</b> <i>${escapeHtml(truncateText(resolution.feedback, 300))}</i>`
+      );
+    } else {
+      const icon = iconForPermissionKind(resolution.optionKind, resolution.optionId);
+      lines.push(`${icon} <b>${escapeHtml(resolution.optionName || resolution.optionId || 'Resolved')}</b> at ${timeStr}`);
+    }
+  }
+
+  return lines.join('\n');
+}
+
+export function buildAcpPermissionKeyboard(requestId, options = []) {
+  const list = Array.isArray(options) ? options : [];
+  if (list.length === 0) return null;
+
+  const buttons = list.map((opt, idx) => {
+    const icon = iconForPermissionKind(opt.kind, opt.optionId);
+    const rawLabel = `${icon} ${String(opt.name || opt.optionId || `Option ${idx + 1}`)}`;
+    const text = rawLabel.length > 36 ? `${rawLabel.slice(0, 33)}…` : rawLabel;
+    return {
+      text,
+      callback_data: `ap:${requestId}:${idx}`,
+    };
+  });
+
+  // Layout 2 buttons per row when compact, or 1 per row for longer labels
+  const rows = [];
+  for (let i = 0; i < buttons.length; i += 2) {
+    const pair = buttons.slice(i, i + 2);
+    if (pair.length === 2 && pair[0].text.length <= 22 && pair[1].text.length <= 22) {
+      rows.push(pair);
+    } else {
+      for (const b of pair) rows.push([b]);
+    }
+  }
+  return { inline_keyboard: rows };
+}
+
+export function formatAcpQuestionHtml({
+  workspaceLabel,
+  question,
+  questionIndex = 0,
+  totalQuestions = 1,
+  selectedIndices = [],
+  resolvedAnswer = null,
+}) {
+  const qText = String(question?.question ?? '').trim();
+  const options = Array.isArray(question?.options) ? question.options : [];
+  const isMulti = Boolean(question?.is_multi_select);
+  const progress = totalQuestions > 1 ? ` (${questionIndex + 1}/${totalQuestions})` : '';
+  const selectedSet = new Set(selectedIndices);
+
+  const lines = [
+    `❓ <b>Next Action / Question${progress}</b>${formatWorkspaceTag(workspaceLabel)}`,
+    '',
+    `<b>${escapeHtml(qText || 'Choose an option:')}</b>`,
+  ];
+
+  options.forEach((opt, idx) => {
+    const marker = isMulti
+      ? (selectedSet.has(idx) ? '☑️' : '⬜')
+      : `${idx + 1}.`;
+    lines.push(`${marker} ${escapeHtml(String(opt))}`);
+  });
+
+  lines.push('');
+  if (resolvedAnswer != null) {
+    lines.push(`✅ <b>Selected:</b> <code>${escapeHtml(truncateText(String(resolvedAnswer), 300))}</code>`);
+  } else if (isMulti) {
+    lines.push('<i>Toggle options below, then tap Submit — or reply with custom text.</i>');
+  } else {
+    lines.push('<i>Tap an option below, or reply with your own custom text.</i>');
+  }
+
+  return truncateText(lines.join('\n'), 4000);
+}
+
+export function buildAcpQuestionKeyboard(questionId, question, selectedIndices = []) {
+  const options = Array.isArray(question?.options) ? question.options : [];
+  const isMulti = Boolean(question?.is_multi_select);
+  const selectedSet = new Set(selectedIndices);
+  const rows = [];
+
+  options.forEach((opt, idx) => {
+    const raw = String(opt).trim();
+    const prefix = isMulti
+      ? (selectedSet.has(idx) ? '☑️ ' : '⬜ ')
+      : `${idx + 1}. `;
+    const maxLen = 58 - prefix.length;
+    const clipped = raw.length > maxLen ? `${raw.slice(0, maxLen - 1)}…` : raw;
+    rows.push([
+      {
+        text: `${prefix}${clipped}`,
+        callback_data: `aq:${questionId}:${idx}`,
+      },
+    ]);
+  });
+
+  if (isMulti) {
+    rows.push([
+      {
+        text: `✅ Submit (${selectedSet.size} selected)`,
+        callback_data: `aq:${questionId}:submit`,
+      },
+    ]);
+  }
+
+  return { inline_keyboard: rows };
+}
+
+export function formatAcpWorkingHtml({
+  workspaceLabel,
+  currentTool = '',
+  counts = {},
+  failedCount = 0,
+  elapsedSec = 0,
+}) {
+  const tag = formatWorkspaceTag(workspaceLabel);
+  const parts = [];
+  if (counts.read) parts.push(`${counts.read} read${counts.read === 1 ? '' : 's'}`);
+  if (counts.edit) parts.push(`${counts.edit} edit${counts.edit === 1 ? '' : 's'}`);
+  if (counts.execute) parts.push(`${counts.execute} cmd${counts.execute === 1 ? '' : 's'}`);
+  if (counts.other) parts.push(`${counts.other} other`);
+  if (failedCount) parts.push(`⚠️ ${failedCount} error${failedCount === 1 ? '' : 's'}`);
+
+  const lines = [`⏳ <b>Working…</b>${tag}${elapsedSec >= 5 ? ` <i>(${elapsedSec}s)</i>` : ''}`];
+  if (currentTool) {
+    lines.push(`🔧 <code>${escapeHtml(truncateText(currentTool, 140))}</code>`);
+  }
+  if (parts.length > 0) {
+    lines.push(`📊 ${escapeHtml(parts.join(' · '))}`);
+  }
+  return lines.join('\n');
+}
+
 export function createTelegramClient(botToken, { fetchImpl = globalThis.fetch, apiBase = 'https://api.telegram.org' } = {}) {
   if (!botToken) {
     throw new Error('TELEGRAM_BOT_TOKEN is missing');
@@ -280,14 +467,65 @@ export function createTelegramClient(botToken, { fetchImpl = globalThis.fetch, a
       }
     },
 
-    editMessageText({ chatId, messageId, html }) {
-      return callApi('editMessageText', {
+    async editMessageText({ chatId, messageId, html, replyMarkup }) {
+      const body = {
         chat_id: chatId,
         message_id: messageId,
         text: html,
         parse_mode: 'HTML',
         disable_web_page_preview: true,
-      }, 8_000);
+        ...(replyMarkup !== undefined ? { reply_markup: replyMarkup } : {}),
+      };
+      try {
+        return await callApi('editMessageText', body, 8_000);
+      } catch (err) {
+        if (err?.statusCode === 400 && /message is not modified/i.test(err.message)) {
+          return { message_id: messageId };
+        }
+        if (err?.statusCode === 400 && /can't parse entities/i.test(err.message)) {
+          return callApi('editMessageText', {
+            chat_id: chatId,
+            message_id: messageId,
+            text: truncateText(stripHtmlTags(html), 4090),
+            disable_web_page_preview: true,
+            ...(replyMarkup !== undefined ? { reply_markup: replyMarkup } : {}),
+          }, 8_000);
+        }
+        throw err;
+      }
+    },
+
+    deleteMessage({ chatId, messageId }) {
+      return callApi('deleteMessage', {
+        chat_id: chatId,
+        message_id: messageId,
+      }, 6_000);
+    },
+
+    sendChatAction({ chatId, messageThreadId = null, action = 'typing' }) {
+      const threadField = messageThreadId != null ? { message_thread_id: Number(messageThreadId) } : {};
+      return callApi('sendChatAction', {
+        chat_id: chatId,
+        ...threadField,
+        action,
+      }, 6_000);
+    },
+
+    setMyCommands({ commands }) {
+      return callApi('setMyCommands', { commands }, 8_000);
+    },
+
+    getFile({ fileId }) {
+      return callApi('getFile', { file_id: fileId }, 10_000);
+    },
+
+    async downloadFileBuffer({ filePath }) {
+      const url = `${apiBase}/file/bot${botToken}/${filePath}`;
+      const res = await fetchImpl(url, { signal: AbortSignal.timeout(20_000) });
+      if (!res.ok) {
+        throw new Error(`Telegram file download failed (HTTP ${res.status})`);
+      }
+      return Buffer.from(await res.arrayBuffer());
     },
 
     answerCallbackQuery({ callbackQueryId, text, showAlert = false }) {

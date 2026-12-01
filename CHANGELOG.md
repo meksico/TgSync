@@ -4,7 +4,20 @@ All notable changes to **TgSync** are documented in this file following [Semanti
 
 ## [Unreleased]
 
-- Planned `v1.1.x` voice-note transcription & slash commands (`#18`).
+- Optional voice-note transcription (`#18`) inside ACP sessions.
+
+## [2.0.0] — 2026-12-01
+
+### Breaking / Major Architecture
+- **ACP-First Telegram-Only Engine (`REQ-ACP-001..007`):**
+  - Replaced the split-brain lifecycle-hook + stateless `ConversationService` flow with a native **Agent Client Protocol (`agy acp`)** host daemon (`src/acp-client.mjs`, `src/acp-daemon.mjs`, `src/session-store.mjs`).
+  - **100% Telegram-Only Permissions:** Routes all `session/request_permission` requests to Telegram inline keyboards with unlimited wait time and reply-to-card feedback guidance.
+  - **Interactive Next-Action Options (`ask_question`):** Renders clickable Telegram inline pickers (single-select, multi-select checkboxes + Submit, multi-question stepping, and free-text answers) submitting directly into the same active `sessionId`.
+  - **True Multi-Turn Continuity:** Persists per-chat/topic `sessionId` & workspace bindings in `.state/acp_sessions.json` with automatic `session/resume` across daemon restarts.
+  - **Signal-First Streaming UX:** Full Markdown-to-Telegram HTML agent replies paired with a single live-edited `⏳ Working…` compact status line (switchable via `/verbose` between `compact`, `quiet`, and `verbose`).
+  - **Full Zero-SSH Controls & Photos:** Added `/status`, `/project`, `/sessions`, `/new`, `/cancel`, `/model`, `/mode`, `/effort`, `/verbose`, `/help`, Telegram `setMyCommands` autocomplete, native Antigravity slash-command passthrough, and photo prompt uploads.
+  - **Reboot-Safe Service Installer:** Added `src/service.mjs` (`npm run install-service` / `uninstall-service`) for Linux `systemd --user`.
+  - **Zero Split-Brain Guard (`REQ-SEC-003`):** Added `TGSYNC_ACP_MANAGED=1` immediate no-op guard in `src/hook.mjs` and fixed `.gemini/antigravity-cli` path rules in `src/policy.mjs`.
 
 ## [1.1.1] — 2026-11-30
 

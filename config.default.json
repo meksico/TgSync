@@ -2,7 +2,21 @@
   "timeoutSeconds": 280,
   "hookTimeoutSeconds": 300,
   "onTimeout": "ide",
+  "acp": {
+    "enabled": true,
+    "agyBin": "agy",
+    "defaultMode": "default",
+    "defaultModel": "",
+    "defaultThoughtLevel": "",
+    "verbosity": "compact",
+    "sandbox": false,
+    "projectsRoot": "",
+    "defaultWorkspace": "",
+    "statusThrottleMs": 1800,
+    "pollTimeoutSeconds": 10
+  },
   "daemon": {
+    "engine": "acp",
     "defaultModel": "flash",
     "pollTimeoutSeconds": 4
   },

@@ -5,6 +5,7 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import readline from 'node:readline/promises';
 import {
+  APP_VERSION,
   DAEMON_PID_FILE,
   ENV_FILE,
   GLOBAL_HOOKS_FILE,
@@ -32,6 +33,7 @@ import {
   resolveHooksTarget,
   uninstallHook,
 } from '../src/installer.mjs';
+import { runAcpDaemon } from '../src/acp-daemon.mjs';
 import { createConversationClient } from '../src/antigravity.mjs';
 import { clearTopicsState, loadTopicsState } from '../src/routing.mjs';
 import { runDaemon } from '../src/daemon.mjs';
@@ -40,28 +42,40 @@ import {
   loadRuntimeState,
   readDaemonStatus,
 } from '../src/runtime.mjs';
+import { listTopicBindings } from '../src/session-store.mjs';
+import {
+  inspectSystemdService,
+  installSystemdService,
+  resolveExecutable,
+  uninstallSystemdService,
+} from '../src/service.mjs';
 import { createTelegramClient } from '../src/telegram.mjs';
 
 function printHelp() {
   console.log(`
-TgSync — Antigravity Confirmation Requests in Telegram
+TgSync v${APP_VERSION} — ACP-First Telegram Host for Google Antigravity
 
 Usage:
   node bin/tgsync.mjs <command> [options]
 
-Commands:
-  setup                         Interactive wizard (Bot Token, auto-detect Chat ID, test card, install hook)
-  install [--global]            Install all 6 lifecycle hooks globally (~/.gemini/config/hooks.json)
-  install --workspace <dir>     Install all 6 lifecycle hooks into <dir>/.agents/hooks.json
-  uninstall [--global]          Remove tgsync hook from global hooks.json
-  uninstall --workspace <dir>   Remove tgsync hook from <dir>/.agents/hooks.json
-  status                        Check credentials, bot connection, hook status, streaming, and grants
-  simulate                      Send a live simulated confirmation request to Telegram via src/hook.mjs
-  simulate-stream               Simulate SessionStart, PreInvocation, PostToolUse & Stop mirroring to Telegram
-  topics [list|setup|clear]     View project topics, configure a Forum Group/Threaded chat, or clear topic cache
-  daemon                        Start two-way Telegram daemon routing Topic prompts into Antigravity
-  capture-runtime [--workspace] Capture Antigravity LS address, token & project ID from current shell into .state/runtime.json
-  allowlist [--clear]           Inspect or clear session/permanent grants
+Primary Commands (v2.0 ACP-First, Zero-SSH):
+  setup                         Interactive wizard (Bot Token, Chat ID, disable legacy hooks)
+  daemon [--legacy]             Start the ACP-First Telegram host (default) or legacy daemon
+  status                        Show runtime diagnostics, ACP/agy health, sessions, service & bot status
+  install-service               Install & enable reboot-safe systemd --user service (Linux)
+  uninstall-service             Stop & remove systemd --user service
+  topics [list|setup|clear]     Configure Forum Group / Threaded Mode or inspect topic cache
+  --version                     Print TgSync version
+
+Legacy Hook Commands (Optional / Deprecated in v2.0):
+  install [--global]            Install legacy lifecycle hooks (~/.gemini/config/hooks.json)
+  install --workspace <dir>     Install legacy lifecycle hooks into <dir>/.agents/hooks.json
+  uninstall [--global]          Remove legacy tgsync hooks from global hooks.json
+  uninstall --workspace <dir>   Remove legacy tgsync hooks from <dir>/.agents/hooks.json
+  simulate                      Send a simulated legacy confirmation card
+  simulate-stream               Simulate legacy 6-hook conversation stream
+  capture-runtime [--workspace] Capture legacy LS credentials into .state/runtime.json
+  allowlist [--clear]           Inspect or clear legacy hook grants
 `);
 }
 
@@ -416,34 +430,31 @@ async function runSetup() {
 
     const scopeAnswer = (
       await rl.question(
-        `\n3) Where should the Antigravity hook be installed?\n` +
-        `   [1] Global (~/.gemini/config/hooks.json) — all workspaces (Recommended)\n` +
-        `   [2] Current workspace only (${ROOT_DIR}/.agents/hooks.json)\n` +
-        `   [3] Skip hook installation for now\n` +
+        `\n3) Select TgSync operating mode:\n` +
+        `   [1] ACP-First Telegram Host (v2.0 Recommended) — uninstalls legacy hooks for zero split-brain\n` +
+        `   [2] Legacy Global Hooks (~/.gemini/config/hooks.json)\n` +
+        `   [3] Skip hook changes\n` +
         `   Choice [1]: `
       )
     ).trim() || '1';
 
     const cfg = loadConfig();
     if (scopeAnswer === '1') {
-      const res = installHook({ hooksFile: GLOBAL_HOOKS_FILE, timeoutSeconds: cfg.hookTimeoutSeconds });
-      console.log(`   ✅ Installed global hook in ${res.hooksFile}`);
+      const removed = uninstallHook({ hooksFile: GLOBAL_HOOKS_FILE });
+      if (removed.removed) {
+        console.log(`   ✅ Removed legacy global hooks from ${removed.hooksFile} (zero split-brain guaranteed)`);
+      } else {
+        console.log('   ✅ Legacy global hooks already disabled');
+      }
+      console.log('   👉 Start TgSync with `npm run daemon` or install as a reboot-safe service via `npm run install-service`.');
     } else if (scopeAnswer === '2') {
-      const target = resolveHooksTarget({ global: false, workspacePath: ROOT_DIR });
-      const res = installHook({ hooksFile: target, timeoutSeconds: cfg.hookTimeoutSeconds });
-      console.log(`   ✅ Installed workspace hook in ${res.hooksFile}`);
+      const res = installHook({ hooksFile: GLOBAL_HOOKS_FILE, timeoutSeconds: cfg.hookTimeoutSeconds });
+      console.log(`   ✅ Installed legacy global hook in ${res.hooksFile}`);
     } else {
-      console.log('   ℹ️ Skipped hook installation. Run `npm run install-hook` anytime.');
+      console.log('   ℹ️ Skipped hook changes.');
     }
 
-    const testAnswer = (
-      await rl.question('\n4) Send a live interactive test confirmation card to Telegram now? [Y/n]: ')
-    ).trim();
-    if (!testAnswer || /^y/i.test(testAnswer)) {
-      await runSimulate();
-    }
-
-    console.log('\n🎉 All set! Note: Restart Antigravity IDE if it was already running so it reloads hooks.json.');
+    console.log('\n🎉 All set! Open Telegram and send /status or any message once `npm run daemon` is running.');
   } finally {
     rl.close();
   }
@@ -451,64 +462,57 @@ async function runSetup() {
 
 async function runStatus() {
   const cfg = loadConfig();
-  console.log('=== TgSync Status ===\n');
+  const agyBin = cfg.acp?.agyBin || 'agy';
+  const agyPath = resolveExecutable(agyBin);
+  const acpBindings = listTopicBindings(cfg.stateDir);
+  const daemonStatus = readDaemonStatus(DAEMON_PID_FILE);
+  const serviceStatus = inspectSystemdService();
+
+  console.log(`=== TgSync Status (v${APP_VERSION}) ===\n`);
+  console.log(`Runtime        : Node ${process.version} (${process.execPath}) on ${process.platform}`);
   console.log(`Root directory : ${ROOT_DIR}`);
+  console.log(`agy CLI        : ${agyPath ? `✅ ${agyPath}` : `❌ Not found on PATH (${agyBin})`}`);
   console.log(`.env present   : ${fs.existsSync(ENV_FILE) ? 'Yes' : 'No'}`);
   console.log(`Bot Token      : ${cfg.botToken ? `${cfg.botToken.slice(0, 6)}… (configured)` : '❌ Missing'}`);
   console.log(`Chat ID        : ${cfg.chatId || '❌ Missing'}`);
-  console.log(`Timeout        : ${cfg.timeoutSeconds}s (hook timeout: ${cfg.hookTimeoutSeconds}s, fallback: ${cfg.onTimeout})`);
-  console.log(
-    `Streaming      : ${cfg.stream?.enabled ? '✅ Enabled' : '⏸ Disabled'} ` +
-    `(tools: ${cfg.stream?.toolUpdates ?? 'summary'}, thinking: ${cfg.stream?.includeThinking ? 'on' : 'off'})`
-  );
+  console.log(`Allowed Users  : ${cfg.allowedUserIds.length > 0 ? cfg.allowedUserIds.join(', ') : '(open in DM; required for groups)'}`);
 
-  const topicsState = loadTopicsState(TOPICS_FILE);
-  const cachedTopicsCount = Object.keys(topicsState.topics).length;
-  const manualOverridesCount = Object.keys(cfg.routing?.projects ?? {}).length;
   console.log(
-    `Routing        : ${cfg.routing?.mode ?? 'auto_topics'} ` +
-    `(defaultThread: ${cfg.routing?.defaultThreadId ?? 'none'}, ` +
-    `cachedTopics: ${cachedTopicsCount}, manualOverrides: ${manualOverridesCount})`
+    `\nACP Engine     : mode=${cfg.acp?.defaultMode ?? 'default'}, verbosity=${cfg.acp?.verbosity ?? 'compact'}, ` +
+    `projectsRoot=${cfg.acp?.projectsRoot ?? path.dirname(ROOT_DIR)}`
   );
-
-  const runtimeState = loadRuntimeState(RUNTIME_FILE);
-  const mappedProjects = Object.keys(runtimeState.projects ?? {}).length;
-  let lsStatusText = '⏳ Not captured yet (run `npm run capture-runtime` from an Antigravity shell)';
-  if (runtimeState.lsAddress && runtimeState.csrfToken) {
-    try {
-      const agClient = createConversationClient({
-        lsAddress: runtimeState.lsAddress,
-        csrfToken: runtimeState.csrfToken,
-      });
-      await agClient.listConversations({ pageSize: 1 });
-      lsStatusText = `✅ Captured & reachable (${runtimeState.lsAddress})`;
-    } catch (err) {
-      lsStatusText = `⚠️ Captured (${runtimeState.lsAddress}) — unreachable (${err.message}); re-run \`npm run capture-runtime\``;
-    }
-  } else if (process.env.ANTIGRAVITY_LS_ADDRESS) {
-    lsStatusText = `⏳ Not saved yet (env available: ${process.env.ANTIGRAVITY_LS_ADDRESS} — run \`npm run capture-runtime\`)`;
-  }
   console.log(
-    `Antigravity LS : ${lsStatusText} ` +
-    `(mappedProjects: ${mappedProjects}, daemonModel: ${cfg.daemon?.defaultModel ?? 'flash'})`
-  );
-
-  const daemonStatus = readDaemonStatus(DAEMON_PID_FILE);
-  console.log(
-    `Two-Way Daemon : ${
+    `Daemon Process : ${
       daemonStatus.running
-        ? `✅ Running (PID ${daemonStatus.pid}, model: ${daemonStatus.model || cfg.daemon?.defaultModel || 'flash'})`
-        : '⏸ Not running (start with `npm run daemon`)'
+        ? `✅ Running (PID ${daemonStatus.pid}, engine: ${daemonStatus.engine || 'legacy'})`
+        : '⏸ Not running (start with `npm run daemon` or `npm run install-service`)'
     }`
   );
+  console.log(
+    `Systemd Service: ${
+      serviceStatus.active
+        ? `✅ Active (${serviceStatus.unitPath})`
+        : serviceStatus.installed
+          ? `⏸ Installed (${serviceStatus.state}, ${serviceStatus.unitPath})`
+          : 'Not installed (run `npm run install-service` for reboot-safe operation)'
+    }`
+  );
+  console.log(`ACP Sessions   : ${acpBindings.length} bound chat/topic(s)`);
+  for (const b of acpBindings.slice(0, 8)) {
+    const label = b.messageThreadId != null ? `${b.chatId}#${b.messageThreadId}` : b.chatId;
+    console.log(
+      `   • ${label} -> ${b.projectName || b.cwd || 'unset'} ` +
+      `(session: #${(b.sessionId || 'none').slice(0, 8)}, mode: ${b.mode || cfg.acp?.defaultMode || 'default'})`
+    );
+  }
 
   if (cfg.botToken) {
     try {
       const tgClient = createTelegramClient(cfg.botToken);
       const me = await tgClient.getMe();
-      console.log(`Bot Connection : ✅ Online (@${me.username})`);
+      console.log(`\nBot Connection : ✅ Online (@${me.username})`);
     } catch (err) {
-      console.log(`Bot Connection : ❌ Error (${err.message})`);
+      console.log(`\nBot Connection : ❌ Error (${err.message})`);
     }
   }
 
@@ -519,12 +523,21 @@ async function runStatus() {
   const globalEvents = globalStatus.events?.length ? ` [${globalStatus.events.join(', ')}]` : '';
   const wsEvents = wsStatus.events?.length ? ` [${wsStatus.events.join(', ')}]` : '';
 
-  console.log(`\nGlobal Hook    : ${globalStatus.installed ? (globalStatus.enabled ? '✅ Installed & enabled' : '⏸ Installed (disabled)') : 'Not installed'} (${GLOBAL_HOOKS_FILE})${globalEvents}`);
-  console.log(`Workspace Hook : ${wsStatus.installed ? (wsStatus.enabled ? '✅ Installed & enabled' : '⏸ Installed (disabled)') : 'Not installed'} (${wsHooksFile})${wsEvents}`);
-
-  const grants = loadGrants();
-  const sessionCount = Object.keys(grants.sessions).length;
-  console.log(`\nSaved Grants   : ${sessionCount} active session(s), ${grants.permanentPrefixes.length} permanent prefix(es), ${grants.permanentPaths.length} permanent path(s)`);
+  console.log(`\nLegacy Hooks   :`);
+  console.log(
+    `   Global      : ${
+      globalStatus.installed
+        ? (globalStatus.enabled ? '⚠️ Installed & enabled (run `npm run uninstall-hook` for pure ACP mode)' : '⏸ Installed (disabled)')
+        : '✅ Disabled (not installed)'
+    } (${GLOBAL_HOOKS_FILE})${globalEvents}`
+  );
+  console.log(
+    `   Workspace   : ${
+      wsStatus.installed
+        ? (wsStatus.enabled ? '⚠️ Installed & enabled' : '⏸ Installed (disabled)')
+        : '✅ Disabled (not installed)'
+    } (${wsHooksFile})${wsEvents}`
+  );
 }
 
 async function runTopics(subcommand = 'list') {
@@ -784,11 +797,52 @@ async function main() {
       await runTopics(args[0] || 'list');
       break;
 
+    case '--version':
+    case '-v':
+    case 'version':
+      console.log(`tgsync v${APP_VERSION}`);
+      break;
+
     case 'daemon': {
       const cfg = loadConfig();
-      console.log('🤖 Starting TgSync two-way Telegram daemon (Ctrl+C to stop)...');
-      console.log(`   Model: ${cfg.daemon?.defaultModel ?? 'flash'} · Poll timeout: ${cfg.daemon?.pollTimeoutSeconds ?? 4}s`);
-      await runDaemon(cfg);
+      const useLegacy = args.includes('--legacy') || cfg.daemon?.engine === 'legacy';
+      if (useLegacy) {
+        console.log('🤖 Starting TgSync LEGACY two-way Telegram daemon (Ctrl+C to stop)...');
+        console.log(`   Model: ${cfg.daemon?.defaultModel ?? 'flash'} · Poll timeout: ${cfg.daemon?.pollTimeoutSeconds ?? 4}s`);
+        await runDaemon(cfg);
+      } else {
+        console.log(`🤖 Starting TgSync v${APP_VERSION} ACP-First Telegram Host (Ctrl+C to stop)...`);
+        console.log(
+          `   Mode: ${cfg.acp?.defaultMode ?? 'default'} · ` +
+          `Verbosity: ${cfg.acp?.verbosity ?? 'compact'} · ` +
+          `Projects Root: ${cfg.acp?.projectsRoot ?? path.dirname(ROOT_DIR)}`
+        );
+        await runAcpDaemon(cfg);
+      }
+      break;
+    }
+
+    case 'install-service': {
+      const cfg = loadConfig();
+      const res = installSystemdService({ agyBin: cfg.acp?.agyBin || 'agy' });
+      console.log(`✅ Wrote systemd user service: ${res.unitPath}`);
+      if (res.systemctlActive) {
+        console.log('✅ Enabled and started tgsync.service via systemctl --user');
+      } else if (res.systemctlError) {
+        console.log(`⚠️ Service file written, but systemctl --user returned: ${res.systemctlError}`);
+        console.log('   Try running: systemctl --user daemon-reload && systemctl --user enable --now tgsync.service');
+      }
+      console.log('💡 Tip (zero-SSH after reboot): run `loginctl enable-linger $USER` once so your user service starts on boot.');
+      break;
+    }
+
+    case 'uninstall-service': {
+      const res = uninstallSystemdService();
+      if (res.removed) {
+        console.log(`✅ Stopped and removed systemd user service (${res.unitPath})`);
+      } else {
+        console.log(`ℹ️ Service file not present (${res.unitPath})`);
+      }
       break;
     }
 

@@ -127,6 +127,13 @@ async function main() {
   const argEvent = parseArgEvent();
   let fallbackOutput = defaultOutputForEvent(argEvent || 'PreToolUse');
 
+  // Inside TgSync ACP-managed sessions, TgSync is the native ACP host client;
+  // immediately no-op legacy hooks so they never double-gate or double-post.
+  if (process.env.TGSYNC_ACP_MANAGED === '1') {
+    emitDecision(fallbackOutput);
+    return;
+  }
+
   const handleFatalSignal = () => {
     emitDecision(fallbackOutput);
     process.exit(0);

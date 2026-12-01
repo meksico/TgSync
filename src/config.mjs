@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 
 const SRC_DIR = path.dirname(fileURLToPath(import.meta.url));
 export const ROOT_DIR = path.resolve(SRC_DIR, '..');
+export const APP_VERSION = '2.0.0';
 export const STATE_DIR = path.join(ROOT_DIR, '.state');
 export const PENDING_DIR = path.join(STATE_DIR, 'pending');
 export const RESPONSES_DIR = path.join(STATE_DIR, 'responses');
@@ -12,6 +13,7 @@ export const CURSORS_DIR = path.join(STATE_DIR, 'cursors');
 export const TOPICS_FILE = path.join(STATE_DIR, 'topics.json');
 export const TOPICS_LOCK_FILE = path.join(STATE_DIR, 'topics.lock');
 export const RUNTIME_FILE = path.join(STATE_DIR, 'runtime.json');
+export const ACP_SESSIONS_FILE = path.join(STATE_DIR, 'acp_sessions.json');
 export const DAEMON_PID_FILE = path.join(STATE_DIR, 'daemon.pid');
 export const GRANTS_FILE = path.join(STATE_DIR, 'grants.json');
 export const OFFSET_FILE = path.join(STATE_DIR, 'offset.json');
@@ -61,6 +63,9 @@ export function ensureStateDirs(stateDir = STATE_DIR) {
 const VALID_TOOL_UPDATE_MODES = new Set(['summary', 'all', 'errors_only', 'off']);
 const VALID_ROUTING_MODES = new Set(['auto_topics', 'single']);
 const VALID_BACKFILL_MODES = new Set(['latest_turn', 'none', 'full']);
+const VALID_ACP_MODES = new Set(['default', 'accept-edits', 'plan']);
+const VALID_ACP_VERBOSITY = new Set(['compact', 'quiet', 'verbose']);
+const VALID_DAEMON_ENGINES = new Set(['acp', 'legacy']);
 
 export function loadConfig(overrides = {}) {
   const fileEnv = parseEnvFile(overrides.envFile ?? ENV_FILE);
@@ -162,12 +167,21 @@ export function loadConfig(overrides = {}) {
   }
 
   const daemon = {
+    engine: 'acp',
     defaultModel: 'flash',
     pollTimeoutSeconds: 4,
     ...(defaultCfg.daemon ?? {}),
     ...(localCfg.daemon ?? {}),
     ...(overrides.daemon ?? {}),
   };
+  const envDaemonEngine = getEnv('TGSYNC_DAEMON_ENGINE').trim().toLowerCase();
+  if (VALID_DAEMON_ENGINES.has(envDaemonEngine)) {
+    daemon.engine = envDaemonEngine;
+  } else if (!VALID_DAEMON_ENGINES.has(String(daemon.engine ?? 'acp').toLowerCase())) {
+    daemon.engine = 'acp';
+  } else {
+    daemon.engine = String(daemon.engine).toLowerCase();
+  }
   const envDaemonModel = getEnv('TGSYNC_DAEMON_MODEL').trim();
   if (envDaemonModel) {
     daemon.defaultModel = envDaemonModel;
@@ -177,7 +191,68 @@ export function loadConfig(overrides = {}) {
     ? Math.min(25, Math.max(1, parsedPoll))
     : 4;
 
+  const acp = {
+    enabled: true,
+    agyBin: 'agy',
+    defaultMode: 'default',
+    defaultModel: '',
+    defaultThoughtLevel: '',
+    verbosity: 'compact',
+    sandbox: false,
+    projectsRoot: path.dirname(ROOT_DIR),
+    defaultWorkspace: ROOT_DIR,
+    statusThrottleMs: 1800,
+    pollTimeoutSeconds: 10,
+    ...(defaultCfg.acp ?? {}),
+    ...(localCfg.acp ?? {}),
+    ...(overrides.acp ?? {}),
+  };
+  const envAgyBin = getEnv('TGSYNC_AGY_BIN').trim();
+  if (envAgyBin) acp.agyBin = envAgyBin;
+
+  const envAcpMode = getEnv('TGSYNC_ACP_MODE').trim().toLowerCase();
+  if (VALID_ACP_MODES.has(envAcpMode)) {
+    acp.defaultMode = envAcpMode;
+  } else if (!VALID_ACP_MODES.has(String(acp.defaultMode ?? 'default').toLowerCase())) {
+    acp.defaultMode = 'default';
+  } else {
+    acp.defaultMode = String(acp.defaultMode).toLowerCase();
+  }
+
+  const envAcpVerbosity = getEnv('TGSYNC_ACP_VERBOSITY').trim().toLowerCase();
+  if (VALID_ACP_VERBOSITY.has(envAcpVerbosity)) {
+    acp.verbosity = envAcpVerbosity;
+  } else if (!VALID_ACP_VERBOSITY.has(String(acp.verbosity ?? 'compact').toLowerCase())) {
+    acp.verbosity = 'compact';
+  } else {
+    acp.verbosity = String(acp.verbosity).toLowerCase();
+  }
+
+  const envAcpModel = getEnv('TGSYNC_ACP_MODEL').trim();
+  if (envAcpModel) acp.defaultModel = envAcpModel;
+  const envAcpThought = getEnv('TGSYNC_ACP_THOUGHT_LEVEL').trim().toLowerCase();
+  if (envAcpThought) acp.defaultThoughtLevel = envAcpThought;
+  const envProjectsRoot = getEnv('TGSYNC_PROJECTS_ROOT').trim();
+  if (envProjectsRoot) acp.projectsRoot = envProjectsRoot;
+  if (!acp.projectsRoot) acp.projectsRoot = path.dirname(ROOT_DIR);
+  const envDefaultWs = getEnv('TGSYNC_DEFAULT_WORKSPACE').trim();
+  if (envDefaultWs) acp.defaultWorkspace = envDefaultWs;
+  if (!acp.defaultWorkspace) acp.defaultWorkspace = ROOT_DIR;
+  const envAcpSandbox = getEnv('TGSYNC_ACP_SANDBOX').trim().toLowerCase();
+  if (envAcpSandbox === 'true' || envAcpSandbox === '1') acp.sandbox = true;
+  else if (envAcpSandbox === 'false' || envAcpSandbox === '0') acp.sandbox = false;
+
+  const parsedAcpPoll = Number.parseInt(String(acp.pollTimeoutSeconds ?? 10), 10);
+  acp.pollTimeoutSeconds = Number.isInteger(parsedAcpPoll)
+    ? Math.min(25, Math.max(1, parsedAcpPoll))
+    : 10;
+  const parsedThrottle = Number.parseInt(String(acp.statusThrottleMs ?? 1800), 10);
+  acp.statusThrottleMs = Number.isInteger(parsedThrottle)
+    ? Math.min(10_000, Math.max(250, parsedThrottle))
+    : 1800;
+
   return {
+    version: APP_VERSION,
     rootDir: overrides.rootDir ?? ROOT_DIR,
     stateDir: overrides.stateDir ?? STATE_DIR,
     botToken,
@@ -186,6 +261,7 @@ export function loadConfig(overrides = {}) {
     timeoutSeconds,
     hookTimeoutSeconds,
     onTimeout,
+    acp,
     daemon,
     routing,
     stream,
