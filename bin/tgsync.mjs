@@ -35,6 +35,10 @@ import {
 } from '../src/installer.mjs';
 import { runAcpDaemon } from '../src/acp-daemon.mjs';
 import { createConversationClient } from '../src/antigravity.mjs';
+import {
+  formatLimitsCliText,
+  probeAntigravityLimits,
+} from '../src/limits.mjs';
 import { clearTopicsState, loadTopicsState } from '../src/routing.mjs';
 import { runDaemon } from '../src/daemon.mjs';
 import {
@@ -58,10 +62,11 @@ TgSync v${APP_VERSION} — ACP-First Telegram Host for Google Antigravity
 Usage:
   node bin/tgsync.mjs <command> [options]
 
-Primary Commands (v2.0 ACP-First, Zero-SSH):
+Primary Commands (v2.1 ACP-First, Zero-SSH):
   setup                         Interactive wizard (Bot Token, Chat ID, disable legacy hooks)
   daemon [--legacy]             Start the ACP-First Telegram host (default) or legacy daemon
   status                        Show runtime diagnostics, ACP/agy health, sessions, service & bot status
+  limits [--json]               Show live Antigravity model quotas & reset timers (zero LLM tokens)
   install-service               Install & enable reboot-safe systemd --user service (Linux)
   uninstall-service             Stop & remove systemd --user service
   topics [list|setup|clear]     Configure Forum Group / Threaded Mode or inspect topic cache
@@ -460,6 +465,20 @@ async function runSetup() {
   }
 }
 
+async function runLimits(args = []) {
+  const cfg = loadConfig();
+  const asJson = args.includes('--json');
+  const snapshot = await probeAntigravityLimits({
+    agyBin: cfg.acp?.agyBin || 'agy',
+    cwd: cfg.acp?.defaultWorkspace || ROOT_DIR,
+  });
+  if (asJson) {
+    console.log(JSON.stringify(snapshot, null, 2));
+    return;
+  }
+  console.log(formatLimitsCliText(snapshot, { appVersion: APP_VERSION }));
+}
+
 async function runStatus() {
   const cfg = loadConfig();
   const agyBin = cfg.acp?.agyBin || 'agy';
@@ -783,6 +802,10 @@ async function main() {
 
     case 'status':
       await runStatus();
+      break;
+
+    case 'limits':
+      await runLimits(args);
       break;
 
     case 'simulate':

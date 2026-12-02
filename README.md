@@ -1,4 +1,4 @@
-# TgSync (`v2.0.0`) — Telegram-Only Workspace for Google Antigravity (`agy`)
+# TgSync (`v2.1.0`) — Telegram-Only Workspace for Google Antigravity (`agy`)
 
 > **Docs & Delivery:** [SRS.md](SRS.md) · [ARCHITECTURE.md](ARCHITECTURE.md) · [WBS.md](WBS.md) · [CHANGELOG.md](CHANGELOG.md) · [GitHub Project Board](https://github.com/users/meksico/projects/8)
 
@@ -47,7 +47,8 @@ Telegram auto-populates `/` command autocomplete when the daemon starts:
 
 | Command | Action |
 | :--- | :--- |
-| `/status` | Live ACP engine health, Node/`agy` info, active workspace, session ID, model, mode, verbosity & context window usage |
+| `/status` | Live ACP engine health, Node/`agy` info, active workspace, session ID, model, mode, verbosity, context window & compact quota summary |
+| `/limits` | Live Antigravity model quota informer (Gemini & Claude/GPT 5h + weekly limits, progress bars, reset timers & inline **🔄 Refresh** button; zero LLM tokens spent) |
 | `/project [name\|path]` | Interactive workspace picker (scans `TGSYNC_PROJECTS_ROOT`) or direct path switch |
 | `/sessions` | List recent `agy` sessions with inline buttons to resume any session in the current chat/topic |
 | `/new` | Start a fresh Antigravity session in the current workspace |

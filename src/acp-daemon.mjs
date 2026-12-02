@@ -12,6 +12,12 @@ import {
   tryAcquirePollerLock,
 } from './broker.mjs';
 import { APP_VERSION, ensureStateDirs } from './config.mjs';
+import {
+  buildLimitsKeyboard,
+  createLimitsProvider,
+  formatLimitsCompactSummary,
+  formatLimitsTelegramHtml,
+} from './limits.mjs';
 import { loadTopicsState } from './routing.mjs';
 import { makeTopicKey, removeDaemonPid, writeDaemonPid } from './runtime.mjs';
 import {
@@ -33,7 +39,8 @@ import {
 } from './telegram.mjs';
 
 const BOT_COMMANDS = [
-  { command: 'status', description: 'Show ACP engine, workspace, model, mode & usage' },
+  { command: 'status', description: 'Show ACP engine, workspace, model, mode & quotas' },
+  { command: 'limits', description: 'Show live Antigravity model quotas & reset timers' },
   { command: 'project', description: 'Switch project workspace directory' },
   { command: 'sessions', description: 'List & resume recent Antigravity sessions' },
   { command: 'new', description: 'Start a fresh session in the current workspace' },
@@ -188,9 +195,20 @@ function findConfigOption(configOptions, id) {
  * every flow (turns, permissions, ask_question pickers, commands, photos) is
  * directly unit- and integration-testable.
  */
-export function createAcpTelegramController({ config, tgClient, acpClient }) {
+export function createAcpTelegramController({
+  config,
+  tgClient,
+  acpClient,
+  limitsProvider = null,
+}) {
   const stateDir = config.stateDir;
   ensureStateDirs(stateDir);
+  const limits =
+    limitsProvider ??
+    createLimitsProvider({
+      agyBin: config.acp?.agyBin || 'agy',
+      cwd: config.acp?.defaultWorkspace || config.rootDir || process.cwd(),
+    });
 
   // Runtime maps
   const liveSessions = new Set(); // sessionIds currently loaded in live acpClient
@@ -1001,7 +1019,8 @@ export function createAcpTelegramController({ config, tgClient, acpClient }) {
           'All permissions, next-action options, plans, and replies happen right here.',
           '',
           '<b>Session &amp; Workspace Commands:</b>',
-          '• /status — live diagnostics, workspace, model, mode &amp; context usage',
+          '• /status — live diagnostics, workspace, model, mode, context &amp; quotas',
+          '• /limits — live Gemini &amp; Claude/GPT quotas &amp; reset timers (zero tokens)',
           '• /project [name|path] — list or switch workspace directory',
           '• /sessions — list &amp; resume recent Antigravity sessions',
           '• /new — start a fresh session in the current workspace',
@@ -1037,6 +1056,14 @@ export function createAcpTelegramController({ config, tgClient, acpClient }) {
             ? `${formatTokenCount(usage.used)} / ${formatTokenCount(usage.size)} (${((usage.used / usage.size) * 100).toFixed(1)}%)`
             : 'n/a';
 
+        let quotaSummary = 'n/a';
+        try {
+          const snap = await limits.getLimits({ timeoutMs: 8000 });
+          quotaSummary = formatLimitsCompactSummary(snap);
+        } catch {
+          quotaSummary = 'unavailable (run /limits)';
+        }
+
         const lines = [
           `📊 <b>TgSync Status</b> <code>v${escapeHtml(APP_VERSION)}</code>`,
           '',
@@ -1048,6 +1075,7 @@ export function createAcpTelegramController({ config, tgClient, acpClient }) {
           `<b>Model:</b> <code>${escapeHtml(binding?.model || config.acp?.defaultModel || 'server default')}</code> · <b>Effort:</b> <code>${escapeHtml(binding?.thoughtLevel || 'default')}</code>`,
           `<b>Mode:</b> <code>${escapeHtml(binding?.mode || config.acp?.defaultMode || 'default')}</code> · <b>Verbosity:</b> <code>${escapeHtml(getVerbosity(topicKey, binding))}</code>`,
           `<b>Context:</b> <code>${escapeHtml(usageStr)}</code>`,
+          `<b>Quotas:</b> <code>${escapeHtml(quotaSummary)}</code>`,
         ];
 
         await tgClient.sendMessage({
@@ -1057,6 +1085,32 @@ export function createAcpTelegramController({ config, tgClient, acpClient }) {
           disableNotification: true,
         });
         return { handled: true, command: 'status' };
+      }
+
+      case 'limits': {
+        const forceRefresh = /^(refresh|--refresh|-r|live|force)$/i.test(cmd.args);
+        if (typeof tgClient.sendChatAction === 'function') {
+          tgClient.sendChatAction({ chatId, messageThreadId, action: 'typing' }).catch(() => {});
+        }
+        try {
+          const snap = await limits.getLimits({ forceRefresh });
+          await tgClient.sendMessage({
+            chatId,
+            messageThreadId,
+            html: formatLimitsTelegramHtml(snap),
+            replyMarkup: buildLimitsKeyboard(),
+            disableNotification: true,
+          });
+        } catch (err) {
+          await tgClient.sendMessage({
+            chatId,
+            messageThreadId,
+            html: `❌ <b>Failed to fetch Antigravity quotas:</b> <code>${escapeHtml(err?.message || err)}</code>`,
+            replyMarkup: buildLimitsKeyboard(),
+            disableNotification: true,
+          });
+        }
+        return { handled: true, command: 'limits' };
       }
 
       case 'cancel': {
@@ -1495,6 +1549,49 @@ export function createAcpTelegramController({ config, tgClient, acpClient }) {
       const parts = dataStr.split(':');
       const subkind = parts[1];
 
+      if (subkind === 'limits') {
+        await tgClient.answerCallbackQuery({ callbackQueryId: cq.id, text: '🔄 Refreshing quotas…' }).catch(() => {});
+        try {
+          const snap = await limits.getLimits({ forceRefresh: true });
+          const html = formatLimitsTelegramHtml(snap);
+          if (messageId) {
+            await tgClient.editMessageText({
+              chatId,
+              messageId,
+              html,
+              replyMarkup: buildLimitsKeyboard(),
+            }).catch(() => {});
+          } else {
+            await tgClient.sendMessage({
+              chatId,
+              messageThreadId,
+              html,
+              replyMarkup: buildLimitsKeyboard(),
+              disableNotification: true,
+            }).catch(() => {});
+          }
+        } catch (err) {
+          const errHtml = `❌ <b>Failed to refresh Antigravity quotas:</b> <code>${escapeHtml(err?.message || err)}</code>`;
+          if (messageId) {
+            await tgClient.editMessageText({
+              chatId,
+              messageId,
+              html: errHtml,
+              replyMarkup: buildLimitsKeyboard(),
+            }).catch(() => {});
+          } else {
+            await tgClient.sendMessage({
+              chatId,
+              messageThreadId,
+              html: errHtml,
+              replyMarkup: buildLimitsKeyboard(),
+              disableNotification: true,
+            }).catch(() => {});
+          }
+        }
+        return { handled: true, kind: 'limits_refresh' };
+      }
+
       if (subkind === 'verb') {
         const val = parts[2];
         if (['compact', 'quiet', 'verbose'].includes(val)) {
@@ -1771,6 +1868,7 @@ export async function runAcpDaemon(
   {
     tgClient: providedTgClient = null,
     acpClient: providedAcpClient = null,
+    limitsProvider: providedLimitsProvider = null,
     signal = null,
   } = {}
 ) {
@@ -1819,7 +1917,12 @@ export async function runAcpDaemon(
     pidFile
   );
 
-  const controller = createAcpTelegramController({ config, tgClient, acpClient });
+  const controller = createAcpTelegramController({
+    config,
+    tgClient,
+    acpClient,
+    limitsProvider: providedLimitsProvider,
+  });
 
   let stopping = Boolean(signal?.aborted);
   const onStop = () => {

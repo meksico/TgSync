@@ -6,6 +6,16 @@ All notable changes to **TgSync** are documented in this file following [Semanti
 
 - Optional voice-note transcription (`#18`) inside ACP sessions.
 
+## [2.1.0] — 2026-12-02
+
+### Added
+- **Live Antigravity Quotas & Limits Informer (`REQ-ACP-008`, `#19`):**
+  - Added `src/limits.mjs` probing live Antigravity quotas via the official ephemeral `agy --settings statusLine` JSON hook inside a temporary PTY (zero modification of user `settings.json`, zero LLM tokens spent, single-flight deduplication, and 30s short-lived caching).
+  - Added native Telegram `/limits` command (registered in `setMyCommands` autocomplete) displaying grouped **Gemini Models** (`gemini-weekly`, `gemini-5h`) and **Claude and GPT models** (`3p-weekly`, `3p-5h`) remaining percentages, visual progress bars, reset countdowns, and an inline **🔄 Refresh** button (`ac:limits:refresh`).
+  - Added a compact live quota summary line to Telegram `/status`.
+  - Added CLI command `npm run limits` (`--json` supported) in `bin/tgsync.mjs`.
+  - Added unit tests in `test/limits.test.mjs` and expanded `test/acp-daemon.test.mjs` (`47/47` passing).
+
 ## [2.0.0] — 2026-12-01
 
 ### Breaking / Major Architecture

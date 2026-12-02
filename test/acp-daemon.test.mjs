@@ -6,10 +6,12 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {
+  BOT_COMMANDS,
   createAcpTelegramController,
   extractAskQuestions,
   stripDuplicateAskQuestionText,
 } from '../src/acp-daemon.mjs';
+import { normalizeQuotaPayload } from '../src/limits.mjs';
 import { evaluateToolCall } from '../src/policy.mjs';
 
 function createMockTgClient() {
@@ -406,13 +408,33 @@ test('interactive ask_question wizard handles single-select, multi-select, dedup
   }
 });
 
-test('slash commands (/status, /mode, /sessions, /cancel), photo prompts, reply-to-reject guidance & hook guard', async () => {
+test('slash commands (/status, /limits, /mode, /sessions, /cancel), photo prompts, reply-to-reject guidance & hook guard', async () => {
   const tmpState = fs.mkdtempSync(path.join(os.tmpdir(), 'tgsync-acp-cmd-'));
   try {
     const tg = createMockTgClient();
     const acp = createMockAcpClient();
+    let limitsFetchCount = 0;
+    const mockLimitsProvider = {
+      async getLimits({ forceRefresh = false } = {}) {
+        limitsFetchCount += 1;
+        const pct = forceRefresh ? 0.88 : 0.94;
+        return normalizeQuotaPayload(
+          {
+            version: '1.5.20',
+            email: 'tester@example.com',
+            quota: {
+              'gemini-5h': { remaining_fraction: pct, reset_time: '2026-12-02T11:27:26Z', reset_in_seconds: 16000 },
+              'gemini-weekly': { remaining_fraction: 0.76, reset_time: '2026-12-08T08:37:31Z', reset_in_seconds: 520000 },
+              '3p-5h': { remaining_fraction: 1, reset_time: '1970-01-01T00:00:00Z', reset_in_seconds: 0 },
+              '3p-weekly': { remaining_fraction: 1, reset_time: '1970-01-01T00:00:00Z', reset_in_seconds: 0 },
+            },
+          },
+          { fetchedAt: '2026-12-02T07:00:00.000Z' }
+        );
+      },
+    };
     const config = {
-      version: '2.0.0',
+      version: '2.1.0',
       rootDir: process.cwd(),
       stateDir: tmpState,
       chatId: '777',
@@ -420,12 +442,39 @@ test('slash commands (/status, /mode, /sessions, /cancel), photo prompts, reply-
       acp: { defaultMode: 'default', verbosity: 'compact', defaultWorkspace: process.cwd() },
     };
 
-    const ctrl = createAcpTelegramController({ config, tgClient: tg, acpClient: acp });
+    assert.ok(BOT_COMMANDS.some((c) => c.command === 'limits'), 'BOT_COMMANDS must register /limits');
+    const ctrl = createAcpTelegramController({
+      config,
+      tgClient: tg,
+      acpClient: acp,
+      limitsProvider: mockLimitsProvider,
+    });
 
-    // /status
+    // /status includes compact quota summary
     await ctrl.handleMessage({ from: { id: 777 }, chat: { id: 777, type: 'private' }, text: '/status' });
     assert.ok(tg.sent.at(-1).html.includes('TgSync Status'));
     assert.ok(tg.sent.at(-1).html.includes('agy acp 1.5.20'));
+    assert.ok(tg.sent.at(-1).html.includes('Gemini 94% 5h / 76% wk'));
+
+    // /limits sends grouped quota card with inline Refresh button
+    await ctrl.handleMessage({ from: { id: 777 }, chat: { id: 777, type: 'private' }, text: '/limits' });
+    const limitsCard = tg.sent.at(-1);
+    assert.ok(limitsCard.html.includes('Gemini Models'));
+    assert.ok(limitsCard.html.includes('Claude and GPT models'));
+    assert.ok(limitsCard.html.includes('<b>94%</b>'));
+    const refreshBtn = limitsCard.replyMarkup.inline_keyboard[0][0].callback_data;
+    assert.equal(refreshBtn, 'ac:limits:refresh');
+
+    // Tapping Refresh forces a live reload and edits the card in place
+    await ctrl.handleCallbackQuery({
+      id: 'cq-limits-refresh',
+      from: { id: 777 },
+      message: { message_id: limitsCard.message_id, chat: { id: 777, type: 'private' } },
+      data: refreshBtn,
+    });
+    assert.equal(limitsFetchCount, 3);
+    assert.ok(tg.edited.at(-1).html.includes('<b>88%</b>'));
+    assert.equal(tg.edited.at(-1).messageId, limitsCard.message_id);
 
     // /mode accept-edits
     await ctrl.handleMessage({ from: { id: 777 }, chat: { id: 777, type: 'private' }, text: '/mode accept-edits' });

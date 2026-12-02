@@ -27,9 +27,9 @@
 
 ## 1. Executive Status Board
 
-- **Active Target:** `v2.0.0` ACP-First Telegram-Only Engine (`REQ-ACP-001..007`) — **Live on systemd (`tgsync.service`) & Verified (`43/43` tests passing)**
+- **Active Target:** `v2.1.0` ACP-First Telegram-Only Engine + Live Quota Informer (`REQ-ACP-001..008`) — **Live on systemd (`tgsync.service`) & Verified (`47/47` tests passing)**
 - **Next Up (Queued):** Story `#18` — Voice-note transcription & extended slash commands in Telegram (`5 SP`), or new ACP enhancements
-- **Last Completed:** Live cutover to `v2.0.0` `tgsync.service` (legacy hooks removed, `Linger=yes`, ACP session verified)
+- **Last Completed:** `v2.1.0` live Antigravity quota & limits informer (`REQ-ACP-008`: `src/limits.mjs`, Telegram `/limits` + 🔄 Refresh, `/status` compact quota line, CLI `npm run limits --json`)
 - **GitHub Project Board:** [TgSync Delivery Board (#8)](https://github.com/users/meksico/projects/8)
 - **Canonical Specification:** [SRS.md](SRS.md) · [ARCHITECTURE.md](ARCHITECTURE.md)
 
