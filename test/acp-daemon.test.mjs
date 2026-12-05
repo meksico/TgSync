@@ -567,3 +567,310 @@ test('slash commands (/status, /limits, /mode, /sessions, /cancel), photo prompt
     fs.rmSync(tmpState, { recursive: true, force: true });
   }
 });
+
+test('REQ-ACP-009: evaluateSessionEditEligibility enforces workspace, non-delete, and sensitive-file guardrails', async () => {
+  const { evaluateSessionEditEligibility } = await import('../src/policy.mjs');
+  const tmpWs = fs.mkdtempSync(path.join(os.tmpdir(), 'tgsync-edit-elig-'));
+  try {
+    const config = { rootDir: process.cwd() };
+
+    assert.equal(
+      evaluateSessionEditEligibility(
+        { name: 'edit_file', kind: 'edit', args: { Path: path.join(tmpWs, 'src', 'app.js') } },
+        { workspaceCwd: tmpWs, config }
+      ).eligible,
+      true
+    );
+
+    assert.equal(
+      evaluateSessionEditEligibility(
+        { name: 'write_file', locations: [{ path: path.join(tmpWs, '.env.example') }] },
+        { workspaceCwd: tmpWs, config }
+      ).eligible,
+      true
+    );
+
+    assert.equal(
+      evaluateSessionEditEligibility(
+        { name: 'delete_file', kind: 'delete', args: { Path: path.join(tmpWs, 'src', 'old.js') } },
+        { workspaceCwd: tmpWs, config }
+      ).reason,
+      'file_deletion'
+    );
+
+    assert.equal(
+      evaluateSessionEditEligibility(
+        { name: 'run_command', kind: 'execute', args: { CommandLine: 'npm test' } },
+        { workspaceCwd: tmpWs, config }
+      ).reason,
+      'command_tool'
+    );
+
+    assert.equal(
+      evaluateSessionEditEligibility(
+        { name: 'edit_file', kind: 'edit', args: { Path: path.join(tmpWs, '.env') } },
+        { workspaceCwd: tmpWs, config }
+      ).reason,
+      'sensitive_file'
+    );
+
+    assert.equal(
+      evaluateSessionEditEligibility(
+        { name: 'edit_file', kind: 'edit', args: { Path: path.join(tmpWs, '.git', 'config') } },
+        { workspaceCwd: tmpWs, config }
+      ).reason,
+      'sensitive_file'
+    );
+
+    assert.equal(
+      evaluateSessionEditEligibility(
+        { name: 'edit_file', kind: 'edit', args: { Path: '/tmp/outside-project-file.txt' } },
+        { workspaceCwd: tmpWs, config }
+      ).reason,
+      'outside_workspace'
+    );
+
+    assert.equal(
+      evaluateSessionEditEligibility(
+        { name: 'edit_file', kind: 'edit', args: {} },
+        { workspaceCwd: tmpWs, config }
+      ).reason,
+      'missing_path'
+    );
+  } finally {
+    fs.rmSync(tmpWs, { recursive: true, force: true });
+  }
+});
+
+test('REQ-ACP-009: in-card once-per-session edit grant auto-approves workspace edits, preserves guardrails, survives restart & resets on /mode default or /new', async () => {
+  const tmpState = fs.mkdtempSync(path.join(os.tmpdir(), 'tgsync-acp-edits-'));
+  const tmpWs = fs.mkdtempSync(path.join(os.tmpdir(), 'tgsync-ws-edits-'));
+  try {
+    const tg = createMockTgClient();
+    const acp = createMockAcpClient();
+    const config = {
+      version: '2.2.0',
+      rootDir: process.cwd(),
+      stateDir: tmpState,
+      chatId: '888',
+      allowedUserIds: ['888'],
+      acp: {
+        defaultMode: 'default',
+        verbosity: 'quiet',
+        projectsRoot: path.dirname(tmpWs),
+        defaultWorkspace: tmpWs,
+        statusThrottleMs: 10,
+      },
+    };
+
+    const ctrl = createAcpTelegramController({
+      config,
+      tgClient: tg,
+      acpClient: acp,
+      limitsProvider: { getLimits: async () => ({ buckets: [] }) },
+    });
+
+    const turn1 = await ctrl.handleMessage({
+      from: { id: 888 },
+      chat: { id: 888, type: 'private' },
+      text: 'Refactor module',
+    });
+    assert.equal(turn1.sessionId, 'sess-1');
+
+    // 1st in-workspace edit -> shows "Allow All Edits (This Session)" button
+    await acp.triggerPermission({
+      id: 'rpc-edit-1',
+      method: 'session/request_permission',
+      params: {
+        sessionId: 'sess-1',
+        toolCall: { name: 'edit_file', kind: 'edit', args: { Path: path.join(tmpWs, 'a.js') } },
+        options: [
+          { optionId: 'allow', name: 'Allow', kind: 'allow_once' },
+          { optionId: 'deny', name: 'Deny', kind: 'reject_once' },
+        ],
+      },
+    });
+
+    // Queue a 2nd in-workspace edit concurrently before user taps
+    await acp.triggerPermission({
+      id: 'rpc-edit-2',
+      method: 'session/request_permission',
+      params: {
+        sessionId: 'sess-1',
+        toolCall: { name: 'write_file', kind: 'edit', args: { Path: path.join(tmpWs, 'b.js') } },
+        options: [
+          { optionId: 'allow', name: 'Allow', kind: 'allow_once' },
+          { optionId: 'deny', name: 'Deny', kind: 'reject_once' },
+        ],
+      },
+    });
+
+    const firstCard = tg.sent.find((m) => m.html.includes('a.js'));
+    assert.ok(firstCard, 'first edit card should be sent');
+    const allButtons = firstCard.replyMarkup.inline_keyboard.flat();
+    const sessionGrantBtn = allButtons.find((b) => b.callback_data.endsWith(':session_edits'));
+    assert.ok(sessionGrantBtn, 'first eligible edit card must include session_edits button');
+    assert.ok(sessionGrantBtn.text.includes('Allow All Edits'));
+
+    // Tap "Allow All Edits (This Session)" -> approves card #1 AND auto-resolves queued card #2
+    await ctrl.handleCallbackQuery({
+      id: 'cq-grant-1',
+      from: { id: 888 },
+      message: { message_id: firstCard.message_id, chat: { id: 888, type: 'private' } },
+      data: sessionGrantBtn.callback_data,
+    });
+    assert.equal(acp.calls.respondPermission.length, 2);
+    assert.deepEqual(acp.calls.respondPermission[0], { rpcId: 'rpc-edit-1', payload: { optionId: 'allow' } });
+    assert.deepEqual(acp.calls.respondPermission[1], { rpcId: 'rpc-edit-2', payload: { optionId: 'allow' } });
+    assert.ok(
+      tg.edited.some((e) => e.messageId === firstCard.message_id && e.html.includes('Allowed all workspace edits (this session)'))
+    );
+
+    // 3rd in-workspace edit -> auto-approved SILENTLY (no new Telegram card sent)
+    const sentBefore = tg.sent.length;
+    await acp.triggerPermission({
+      id: 'rpc-edit-3',
+      method: 'session/request_permission',
+      params: {
+        sessionId: 'sess-1',
+        toolCall: { name: 'edit_file', kind: 'edit', args: { Path: path.join(tmpWs, 'c.js') } },
+        options: [
+          { optionId: 'allow', name: 'Allow', kind: 'allow_once' },
+          { optionId: 'deny', name: 'Deny', kind: 'reject_once' },
+        ],
+      },
+    });
+    assert.equal(tg.sent.length, sentBefore, 'subsequent in-workspace edit must not send a Telegram card');
+    assert.deepEqual(acp.calls.respondPermission.at(-1), { rpcId: 'rpc-edit-3', payload: { optionId: 'allow' } });
+
+    // Guardrails: sensitive file, outside-workspace edit, delete_file, and run_command STILL prompt without session_edits button
+    const guardedCalls = [
+      { id: 'rpc-guard-env', toolCall: { name: 'edit_file', kind: 'edit', args: { Path: path.join(tmpWs, '.env') } } },
+      { id: 'rpc-guard-out', toolCall: { name: 'edit_file', kind: 'edit', args: { Path: '/tmp/outside-edit-guard.js' } } },
+      { id: 'rpc-guard-del', toolCall: { name: 'delete_file', kind: 'delete', args: { Path: path.join(tmpWs, 'a.js') } } },
+      { id: 'rpc-guard-cmd', toolCall: { name: 'run_command', kind: 'execute', args: { CommandLine: 'npm test' } } },
+    ];
+    for (const g of guardedCalls) {
+      const before = tg.sent.length;
+      await acp.triggerPermission({
+        id: g.id,
+        method: 'session/request_permission',
+        params: {
+          sessionId: 'sess-1',
+          toolCall: g.toolCall,
+          options: [
+            { optionId: 'allow', name: 'Allow', kind: 'allow_once' },
+            { optionId: 'deny', name: 'Deny', kind: 'reject_once' },
+          ],
+        },
+      });
+      assert.equal(tg.sent.length, before + 1, `${g.id} must still prompt in Telegram`);
+      const card = tg.sent.at(-1);
+      const btns = card.replyMarkup.inline_keyboard.flat();
+      assert.equal(
+        btns.some((b) => b.callback_data.endsWith(':session_edits')),
+        false,
+        `${g.id} must NOT show session_edits button`
+      );
+    }
+
+    // /status shows unlocked edits indicator
+    await ctrl.handleMessage({ from: { id: 888 }, chat: { id: 888, type: 'private' }, text: '/status' });
+    assert.ok(tg.sent.at(-1).html.includes('edits unlocked this session'));
+
+    acp.resolveNextPrompt({ stopReason: 'end_turn' });
+    await turn1.turnPromise;
+
+    // Simulate daemon restart -> resumed sess-1 keeps edit grant
+    const acp2 = createMockAcpClient();
+    const tg2 = createMockTgClient();
+    const ctrl2 = createAcpTelegramController({ config, tgClient: tg2, acpClient: acp2 });
+    const resumedTurn = await ctrl2.handleMessage({
+      from: { id: 888 },
+      chat: { id: 888, type: 'private' },
+      text: 'Continue editing',
+    });
+    assert.equal(resumedTurn.sessionId, 'sess-1');
+
+    const sentBeforeResumedEdit = tg2.sent.length;
+    await acp2.triggerPermission({
+      id: 'rpc-edit-after-restart',
+      method: 'session/request_permission',
+      params: {
+        sessionId: 'sess-1',
+        toolCall: { name: 'edit_file', kind: 'edit', args: { Path: path.join(tmpWs, 'd.js') } },
+        options: [
+          { optionId: 'allow', name: 'Allow', kind: 'allow_once' },
+          { optionId: 'deny', name: 'Deny', kind: 'reject_once' },
+        ],
+      },
+    });
+    assert.equal(tg2.sent.length, sentBeforeResumedEdit, 'resumed session must preserve edit grant');
+    assert.deepEqual(acp2.calls.respondPermission.at(-1), {
+      rpcId: 'rpc-edit-after-restart',
+      payload: { optionId: 'allow' },
+    });
+
+    // /mode default revokes session edit grant immediately
+    await ctrl2.handleMessage({ from: { id: 888 }, chat: { id: 888, type: 'private' }, text: '/mode default' });
+    assert.ok(tg2.sent.at(-1).html.includes('session file-edit grant revoked'));
+
+    const sentBeforeRelocked = tg2.sent.length;
+    await acp2.triggerPermission({
+      id: 'rpc-edit-relocked',
+      method: 'session/request_permission',
+      params: {
+        sessionId: 'sess-1',
+        toolCall: { name: 'edit_file', kind: 'edit', args: { Path: path.join(tmpWs, 'e.js') } },
+        options: [
+          { optionId: 'allow', name: 'Allow', kind: 'allow_once' },
+          { optionId: 'deny', name: 'Deny', kind: 'reject_once' },
+        ],
+      },
+    });
+    assert.equal(tg2.sent.length, sentBeforeRelocked + 1, 'after /mode default, edits must prompt again');
+
+    acp2.resolveNextPrompt({ stopReason: 'end_turn' });
+    await resumedTurn.turnPromise;
+
+    // Re-grant on sess-1 then /new -> sess-2 starts locked
+    const relockCard = tg2.sent.find((m) => m.html.includes('e.js'));
+    assert.ok(relockCard, 'relocked edit card should exist');
+    const grantBtn2 = relockCard.replyMarkup.inline_keyboard.flat().find((b) => b.callback_data.endsWith(':session_edits'));
+    await ctrl2.handleCallbackQuery({
+      id: 'cq-grant-2',
+      from: { id: 888 },
+      message: { message_id: relockCard.message_id, chat: { id: 888, type: 'private' } },
+      data: grantBtn2.callback_data,
+    });
+    assert.equal(ctrl2._internal.sessionEditGrants.has('sess-1'), true);
+
+    await ctrl2.handleMessage({ from: { id: 888 }, chat: { id: 888, type: 'private' }, text: '/new' });
+    assert.equal(ctrl2._internal.sessionEditGrants.has('sess-1'), false);
+
+    const turnNew = await ctrl2.handleMessage({
+      from: { id: 888 },
+      chat: { id: 888, type: 'private' },
+      text: 'Fresh session edit',
+    });
+    const sentBeforeFreshEdit = tg2.sent.length;
+    await acp2.triggerPermission({
+      id: 'rpc-edit-fresh-session',
+      method: 'session/request_permission',
+      params: {
+        sessionId: turnNew.sessionId,
+        toolCall: { name: 'edit_file', kind: 'edit', args: { Path: path.join(tmpWs, 'f.js') } },
+        options: [
+          { optionId: 'allow', name: 'Allow', kind: 'allow_once' },
+          { optionId: 'deny', name: 'Deny', kind: 'reject_once' },
+        ],
+      },
+    });
+    assert.equal(tg2.sent.length, sentBeforeFreshEdit + 1, 'new session must prompt once for edits again');
+    acp2.resolveNextPrompt({ stopReason: 'end_turn' });
+    await turnNew.turnPromise;
+  } finally {
+    fs.rmSync(tmpState, { recursive: true, force: true });
+    fs.rmSync(tmpWs, { recursive: true, force: true });
+  }
+});

@@ -18,6 +18,7 @@ import {
   formatLimitsCompactSummary,
   formatLimitsTelegramHtml,
 } from './limits.mjs';
+import { evaluateSessionEditEligibility } from './policy.mjs';
 import { loadTopicsState } from './routing.mjs';
 import { makeTopicKey, removeDaemonPid, writeDaemonPid } from './runtime.mjs';
 import {
@@ -217,9 +218,38 @@ export function createAcpTelegramController({
   const topicConfigOptions = new Map(); // topicKey -> latest ACP configOptions[]
   const activeTurns = new Map(); // topicKey -> turn state
   const pendingPermissions = new Map(); // reqId -> permission record
+  const sessionEditGrants = new Set(); // sessionIds with one-time workspace edit approval
   const pendingQuestions = new Map(); // questionId -> question wizard record
   const topicActiveQuestion = new Map(); // topicKey -> questionId
   const menuCache = new Map(); // menuId -> { createdAt, chatId, messageThreadId, items }
+
+  function findAllowOption(options = []) {
+    const list = Array.isArray(options) ? options : [];
+    return (
+      list.find((o) => String(o.kind || '').toLowerCase() === 'allow_once') ||
+      list.find((o) => String(o.kind || '').toLowerCase().includes('allow')) ||
+      list.find((o) => /^(allow|approve|proceed)$/i.test(String(o.optionId || o.name || '').trim())) ||
+      null
+    );
+  }
+
+  function isSessionEditGrantActive(sessionId, binding = null) {
+    if (!sessionId) return false;
+    return sessionEditGrants.has(sessionId) || binding?.editGrantSessionId === sessionId;
+  }
+
+  function grantSessionEdits(sessionId, chatId, messageThreadId) {
+    if (!sessionId) return;
+    sessionEditGrants.add(sessionId);
+    upsertTopicBinding(chatId, messageThreadId, { editGrantSessionId: sessionId }, stateDir);
+  }
+
+  function revokeSessionEdits(sessionId, chatId, messageThreadId) {
+    if (sessionId) {
+      sessionEditGrants.delete(sessionId);
+    }
+    upsertTopicBinding(chatId, messageThreadId, { editGrantSessionId: '' }, stateDir);
+  }
 
   function pruneOldMenus() {
     const cutoff = Date.now() - 30 * 60 * 1000;
@@ -310,6 +340,9 @@ export function createAcpTelegramController({
     const projectName = path.basename(cwd) || cwd;
 
     if (!forceNew && existing?.sessionId && existing.cwd === cwd) {
+      if (existing.editGrantSessionId && existing.editGrantSessionId === existing.sessionId) {
+        sessionEditGrants.add(existing.sessionId);
+      }
       if (liveSessions.has(existing.sessionId)) {
         sessionToTopic.set(existing.sessionId, topicKey);
         return { sessionId: existing.sessionId, cwd, projectName, binding: existing, created: false };
@@ -347,7 +380,10 @@ export function createAcpTelegramController({
       }
     }
 
-    // Create a fresh ACP session
+    // Create a fresh ACP session (always starts with workspace edit grant locked)
+    if (existing?.sessionId) {
+      sessionEditGrants.delete(existing.sessionId);
+    }
     const created = await acpClient.newSession({ cwd });
     const sessionId = String(created?.sessionId ?? '');
     if (!sessionId) {
@@ -363,6 +399,7 @@ export function createAcpTelegramController({
         sessionId,
         cwd,
         projectName,
+        editGrantSessionId: '',
         title: '',
         usage: null,
       },
@@ -709,8 +746,23 @@ export function createAcpTelegramController({
     const [chatId, threadPart] = topicKey.split('::');
     const messageThreadId = threadPart === 'root' ? null : Number(threadPart);
     const binding = getTopicBinding(chatId, messageThreadId, stateDir);
-    const workspaceLabel = binding?.projectName || path.basename(binding?.cwd || '') || 'Workspace';
+    const workspaceCwd = binding?.cwd || resolveInitialCwd(chatId, messageThreadId);
+    const workspaceLabel = binding?.projectName || path.basename(workspaceCwd || '') || 'Workspace';
 
+    const editEligibility = evaluateSessionEditEligibility(toolCall, { workspaceCwd, config });
+    const allowOption = findAllowOption(options);
+
+    if (editEligibility.eligible && allowOption && isSessionEditGrantActive(sessionId, binding)) {
+      sessionEditGrants.add(sessionId);
+      acpClient.respondPermission(rpcMsg.id, { optionId: allowOption.optionId });
+      const turn = activeTurns.get(topicKey);
+      if (turn) {
+        turn.autoApprovedEdits = (turn.autoApprovedEdits || 0) + 1;
+      }
+      return;
+    }
+
+    const allowSessionEdits = Boolean(editEligibility.eligible && allowOption);
     const reqId = crypto.randomBytes(5).toString('hex');
     const record = {
       reqId,
@@ -722,13 +774,15 @@ export function createAcpTelegramController({
       workspaceLabel,
       toolCall,
       options,
+      allowSessionEdits,
+      editEligibility,
       messageId: null,
       createdAt: Date.now(),
     };
     pendingPermissions.set(reqId, record);
 
     const html = formatAcpPermissionHtml({ workspaceLabel, toolCall, resolution: null });
-    const replyMarkup = buildAcpPermissionKeyboard(reqId, options);
+    const replyMarkup = buildAcpPermissionKeyboard(reqId, options, { allowSessionEdits });
 
     try {
       const sent = await tgClient.sendMessage({
@@ -949,14 +1003,20 @@ export function createAcpTelegramController({
     return { started: true, sessionId: turn.sessionId, turnPromise };
   }
 
-  async function resolvePermissionAction(reqId, { optionIndex = null, feedback = '', cancelled = false } = {}) {
+  async function resolvePermissionAction(
+    reqId,
+    { optionIndex = null, feedback = '', cancelled = false, grantSessionEditsFlag = false } = {}
+  ) {
     const rec = pendingPermissions.get(reqId);
     if (!rec) return null;
     pendingPermissions.delete(reqId);
 
+    const isSessionGrant = Boolean(!cancelled && grantSessionEditsFlag && rec.allowSessionEdits);
     let chosen = null;
     if (!cancelled) {
-      if (optionIndex != null && rec.options[optionIndex]) {
+      if (isSessionGrant) {
+        chosen = findAllowOption(rec.options);
+      } else if (optionIndex != null && rec.options[optionIndex]) {
         chosen = rec.options[optionIndex];
       } else if (feedback) {
         chosen =
@@ -970,6 +1030,9 @@ export function createAcpTelegramController({
       acpClient.respondPermission(rec.rpcId, { cancelled: true });
     } else {
       acpClient.respondPermission(rec.rpcId, { optionId: chosen.optionId });
+      if (isSessionGrant) {
+        grantSessionEdits(rec.sessionId, rec.chatId, rec.messageThreadId);
+      }
     }
 
     if (feedback) {
@@ -982,9 +1045,12 @@ export function createAcpTelegramController({
     const resolution = {
       cancelled: Boolean(cancelled || !chosen),
       optionId: chosen?.optionId ?? '',
-      optionName: chosen?.name ?? '',
-      optionKind: chosen?.kind ?? '',
+      optionName: isSessionGrant
+        ? 'Allowed all workspace edits (this session)'
+        : (chosen?.name ?? ''),
+      optionKind: isSessionGrant ? 'allow_always' : (chosen?.kind ?? ''),
       feedback: feedback || '',
+      sessionEditGrant: Boolean(isSessionGrant && chosen),
     };
 
     if (rec.messageId) {
@@ -999,6 +1065,18 @@ export function createAcpTelegramController({
         html,
         replyMarkup: { inline_keyboard: [] },
       }).catch(() => {});
+    }
+
+    if (isSessionGrant && chosen) {
+      const queuedSameSession = Array.from(pendingPermissions.values()).filter(
+        (other) => other.sessionId === rec.sessionId && other.allowSessionEdits
+      );
+      for (const other of queuedSameSession) {
+        const otherAllow = findAllowOption(other.options);
+        if (!otherAllow) continue;
+        const otherIdx = other.options.indexOf(otherAllow);
+        await resolvePermissionAction(other.reqId, { optionIndex: otherIdx });
+      }
     }
 
     return resolution;
@@ -1064,6 +1142,7 @@ export function createAcpTelegramController({
           quotaSummary = 'unavailable (run /limits)';
         }
 
+        const editsUnlocked = isSessionEditGrantActive(binding?.sessionId, binding);
         const lines = [
           `📊 <b>TgSync Status</b> <code>v${escapeHtml(APP_VERSION)}</code>`,
           '',
@@ -1073,7 +1152,7 @@ export function createAcpTelegramController({
           `<b>Session:</b> <code>#${escapeHtml(shortId(binding?.sessionId))}</code>${binding?.title ? ` — ${escapeHtml(binding.title)}` : ''}`,
           `<b>State:</b> ${turn ? `⏳ Running (${Math.floor((Date.now() - turn.startedAt) / 1000)}s)` : '🟢 Idle'}${topicPerms.length > 0 ? ` · 🛡 ${topicPerms.length} pending approval` : ''}`,
           `<b>Model:</b> <code>${escapeHtml(binding?.model || config.acp?.defaultModel || 'server default')}</code> · <b>Effort:</b> <code>${escapeHtml(binding?.thoughtLevel || 'default')}</code>`,
-          `<b>Mode:</b> <code>${escapeHtml(binding?.mode || config.acp?.defaultMode || 'default')}</code> · <b>Verbosity:</b> <code>${escapeHtml(getVerbosity(topicKey, binding))}</code>`,
+          `<b>Mode:</b> <code>${escapeHtml(binding?.mode || config.acp?.defaultMode || 'default')}</code>${editsUnlocked ? ' (🔓 <i>edits unlocked this session</i>)' : ''} · <b>Verbosity:</b> <code>${escapeHtml(getVerbosity(topicKey, binding))}</code>`,
           `<b>Context:</b> <code>${escapeHtml(usageStr)}</code>`,
           `<b>Quotas:</b> <code>${escapeHtml(quotaSummary)}</code>`,
         ];
@@ -1340,10 +1419,21 @@ export function createAcpTelegramController({
             if (Array.isArray(res?.configOptions)) {
               updateConfigMetadata(topicKey, chatId, messageThreadId, res.configOptions);
             }
+            let revokeNote = '';
+            if (configId === 'mode' && (match.value === 'default' || match.value === 'plan')) {
+              const hadGrant = isSessionEditGrantActive(
+                info.sessionId,
+                getTopicBinding(chatId, messageThreadId, stateDir)
+              );
+              revokeSessionEdits(info.sessionId, chatId, messageThreadId);
+              if (hadGrant) {
+                revokeNote = ' (🔒 session file-edit grant revoked)';
+              }
+            }
             await tgClient.sendMessage({
               chatId,
               messageThreadId,
-              html: `✅ <b>${escapeHtml(optGroup.name)}</b> set to <code>${escapeHtml(match.name)}</code>`,
+              html: `✅ <b>${escapeHtml(optGroup.name)}</b> set to <code>${escapeHtml(match.name)}</code>${revokeNote}`,
               disableNotification: true,
             });
             return { handled: true, command: cmd.command };
@@ -1447,10 +1537,9 @@ export function createAcpTelegramController({
       return { handled: true, reason: 'unauthorized' };
     }
 
-    // 1. ACP Permission decision: ap:<reqId>:<optIdx>
+    // 1. ACP Permission decision: ap:<reqId>:<optIdx|session_edits>
     if (dataStr.startsWith('ap:')) {
       const [, reqId, idxStr] = dataStr.split(':');
-      const optIdx = Number.parseInt(idxStr, 10);
       const rec = pendingPermissions.get(reqId);
       if (!rec) {
         await tgClient.answerCallbackQuery({
@@ -1459,6 +1548,23 @@ export function createAcpTelegramController({
         }).catch(() => {});
         return { handled: true, reason: 'expired' };
       }
+      if (idxStr === 'session_edits') {
+        if (!rec.allowSessionEdits) {
+          await tgClient.answerCallbackQuery({
+            callbackQueryId: cq.id,
+            text: '⚠️ Session edit grant is not allowed for this action',
+            showAlert: true,
+          }).catch(() => {});
+          return { handled: true, reason: 'not_eligible' };
+        }
+        const res = await resolvePermissionAction(reqId, { grantSessionEditsFlag: true });
+        await tgClient.answerCallbackQuery({
+          callbackQueryId: cq.id,
+          text: '🔓 Allowed all workspace edits (this session)',
+        }).catch(() => {});
+        return { handled: true, kind: 'permission_session_edits', resolution: res };
+      }
+      const optIdx = Number.parseInt(idxStr, 10);
       const res = await resolvePermissionAction(reqId, { optionIndex: optIdx });
       await tgClient.answerCallbackQuery({
         callbackQueryId: cq.id,
@@ -1656,9 +1762,15 @@ export function createAcpTelegramController({
         const cwd = sess.cwd && fs.existsSync(sess.cwd) ? sess.cwd : resolveInitialCwd(chatId, messageThreadId);
         resumingSessions.add(sess.sessionId);
         try {
+          const prevBinding = getTopicBinding(chatId, messageThreadId, stateDir);
+          const keepGrant =
+            prevBinding?.editGrantSessionId && prevBinding.editGrantSessionId === sess.sessionId;
           const res = await acpClient.resumeSession({ sessionId: sess.sessionId, cwd });
           liveSessions.add(sess.sessionId);
           sessionToTopic.set(sess.sessionId, topicKey);
+          if (keepGrant) {
+            sessionEditGrants.add(sess.sessionId);
+          }
           upsertTopicBinding(
             chatId,
             messageThreadId,
@@ -1666,6 +1778,7 @@ export function createAcpTelegramController({
               sessionId: sess.sessionId,
               cwd,
               projectName: path.basename(cwd) || cwd,
+              editGrantSessionId: keepGrant ? sess.sessionId : '',
               title: sess.title || '',
             },
             stateDir
@@ -1709,11 +1822,22 @@ export function createAcpTelegramController({
           if (Array.isArray(res?.configOptions)) {
             updateConfigMetadata(topicKey, chatId, messageThreadId, res.configOptions);
           }
+          let revokeNote = '';
+          if (menu.configId === 'mode' && (opt.value === 'default' || opt.value === 'plan')) {
+            const hadGrant = isSessionEditGrantActive(
+              menu.sessionId,
+              getTopicBinding(chatId, messageThreadId, stateDir)
+            );
+            revokeSessionEdits(menu.sessionId, chatId, messageThreadId);
+            if (hadGrant) {
+              revokeNote = ' (🔒 session file-edit grant revoked)';
+            }
+          }
           if (messageId) {
             await tgClient.editMessageText({
               chatId,
               messageId,
-              html: `✅ <b>${escapeHtml(menu.groupName || menu.configId)}</b> set to <code>${escapeHtml(opt.name)}</code>`,
+              html: `✅ <b>${escapeHtml(menu.groupName || menu.configId)}</b> set to <code>${escapeHtml(opt.name)}</code>${revokeNote}`,
               replyMarkup: { inline_keyboard: [] },
             }).catch(() => {});
           }
@@ -1855,6 +1979,7 @@ export function createAcpTelegramController({
     _internal: {
       activeTurns,
       pendingPermissions,
+      sessionEditGrants,
       pendingQuestions,
       topicActiveQuestion,
       liveSessions,

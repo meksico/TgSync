@@ -492,3 +492,120 @@ export function evaluateToolCall(rawPayload, config, grants = { sessions: {}, pe
 
   return { action: 'pass', decision: 'allow', reasons: [] };
 }
+
+const DEFAULT_SENSITIVE_FILE_PATTERNS = [
+  '(?:^|/)\\.env(?:\\.(?!example$|sample$|template$)[^/]+)?$',
+  '\\.(?:pem|key|p12|pfx|keystore)$',
+  '(?:^|/)id_(?:rsa|ed25519|ecdsa|dsa)(?:\\.pub)?$',
+  '(?:^|/)(?:\\.npmrc|\\.pypirc|\\.netrc|credentials\\.json|service-account[^/]*\\.json)$',
+  '(?:^|/)\\.git/config$',
+  '(?:^|/)hooks\\.json$',
+  '(?:^|/)\\.ssh(?:/|$)',
+  '(?:^|/)\\.aws(?:/|$)',
+];
+
+const WRITE_FILE_TOOLS_LOWER = new Set(Array.from(WRITE_FILE_TOOLS, (t) => t.toLowerCase()));
+const DELETE_FILE_TOOLS_LOWER = new Set(Array.from(DELETE_FILE_TOOLS, (t) => t.toLowerCase()));
+
+export function extractToolTargetPaths(toolCall = {}) {
+  const args = toolCall?.args ?? toolCall?.rawInput ?? {};
+  const paths = [];
+  const push = (val) => {
+    let s = String(val ?? '').trim();
+    if (s.startsWith('file://')) {
+      s = decodeURIComponent(s.slice('file://'.length));
+    }
+    if (s && !paths.includes(s)) paths.push(s);
+  };
+
+  if (args && typeof args === 'object') {
+    push(args.Path);
+    push(args.TargetFile);
+    push(args.AbsolutePath);
+    push(args.file_path);
+    push(args.filePath);
+    push(args.FilePath);
+    push(args.path);
+  }
+
+  if (Array.isArray(toolCall?.locations)) {
+    for (const loc of toolCall.locations) {
+      if (loc && typeof loc === 'object') {
+        push(loc.path ?? loc.filePath ?? loc.uri);
+      } else if (typeof loc === 'string') {
+        push(loc);
+      }
+    }
+  }
+
+  return paths;
+}
+
+/**
+ * Evaluates whether an ACP `session/request_permission` tool call is eligible
+ * for once-per-session workspace file-edit approval (`REQ-ACP-009`).
+ *
+ * Strictly fail-closed: only non-destructive file-edit tools whose target paths
+ * all resolve inside `workspaceCwd` and match neither TgSync secrets nor
+ * `sensitiveFilePatterns` are eligible.
+ */
+export function evaluateSessionEditEligibility(toolCall = {}, { workspaceCwd = '', config = {} } = {}) {
+  const kind = String(toolCall?.kind ?? '').trim().toLowerCase();
+  const name = String(toolCall?.name ?? '').trim();
+  const nameLower = name.toLowerCase();
+
+  if (
+    kind === 'delete' ||
+    kind === 'move' ||
+    DELETE_FILE_TOOLS_LOWER.has(nameLower) ||
+    /^(delete|remove|rm)_?file$/i.test(nameLower)
+  ) {
+    return { eligible: false, reason: 'file_deletion', targetPaths: [] };
+  }
+
+  if (
+    kind === 'execute' ||
+    COMMAND_TOOLS.has(name) ||
+    /^(run_command|bash|shell|execute_command)$/i.test(nameLower)
+  ) {
+    return { eligible: false, reason: 'command_tool', targetPaths: [] };
+  }
+
+  const isEditTool =
+    kind === 'edit' ||
+    WRITE_FILE_TOOLS_LOWER.has(nameLower) ||
+    /^(edit_file|write_file|write_to_file|create_file|replace_file_content|multi_replace_file_content|apply_patch)$/i.test(
+      nameLower
+    );
+
+  if (!isEditTool) {
+    return { eligible: false, reason: 'not_edit_tool', targetPaths: [] };
+  }
+
+  const targetPaths = extractToolTargetPaths(toolCall);
+  if (targetPaths.length === 0) {
+    return { eligible: false, reason: 'missing_path', targetPaths: [] };
+  }
+
+  if (!workspaceCwd) {
+    return { eligible: false, reason: 'no_workspace', targetPaths };
+  }
+
+  const sensitivePatterns = Array.isArray(config?.sensitiveFilePatterns)
+    ? config.sensitiveFilePatterns
+    : DEFAULT_SENSITIVE_FILE_PATTERNS;
+
+  for (const targetPath of targetPaths) {
+    if (isProtectedTgSyncSecret(targetPath, config?.rootDir)) {
+      return { eligible: false, reason: 'tgsync_secret', targetPaths };
+    }
+    if (matchesSensitiveFile(targetPath, sensitivePatterns)) {
+      return { eligible: false, reason: 'sensitive_file', targetPaths };
+    }
+    if (!isPathInside(targetPath, workspaceCwd, workspaceCwd)) {
+      return { eligible: false, reason: 'outside_workspace', targetPaths };
+    }
+  }
+
+  return { eligible: true, reason: 'eligible', targetPaths };
+}

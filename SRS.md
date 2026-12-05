@@ -1,8 +1,8 @@
 # Software Requirements Specification (SRS) — TgSync
 
 - **Project:** TgSync (`meksico/TgSync`)
-- **Version:** `2.1.0`
-- **Status:** Active (`v2.1.0` ACP-First Telegram-Only Engine + Live Quota Informer)
+- **Version:** `2.2.0`
+- **Status:** Active (`v2.2.0` ACP-First Telegram-Only Engine + Once-Per-Session File Edit Approval)
 - **Architecture:** ACP-First Native Client Daemon ([ARCHITECTURE.md](ARCHITECTURE.md))
 - **WBS & Delivery Ledger:** [WBS.md](WBS.md) · [GitHub Project Board](https://github.com/users/meksico/projects/8)
 
@@ -32,6 +32,7 @@ Legacy lifecycle hooks (`src/hook.mjs`) are disabled by default to guarantee zer
 | `REQ-ACP-006` | Provide full zero-SSH Telegram session control commands (`/help`, `/status`, `/limits`, `/project`, `/sessions`, `/new`, `/cancel`, `/model`, `/mode`, `/effort`, `/verbose`), register bot command autocomplete (`setMyCommands`), forward native Antigravity slash commands (`/plan`, `/compact`, `/goal`, etc.) directly to ACP, and support Telegram photo prompts (`promptCapabilities.image`). | `#19`, `#22` | Implemented |
 | `REQ-ACP-007` | Default new ACP sessions to `mode: "default"` (ask before edits and commands in Telegram), switchable live via `/mode` (`default`, `accept-edits`, `plan`), and expose a `systemd --user` service installer (`npm run install-service` / `uninstall-service`) for reboot-safe zero-SSH operation (`src/service.mjs`). | `#19`, `#22` | Implemented |
 | `REQ-ACP-008` | Provide a zero-token live Antigravity quota & limits informer (`src/limits.mjs`) via the official `agy --settings statusLine` JSON hook (never modifying user `settings.json`), grouped into **Gemini Models** (`gemini-weekly`, `gemini-5h`) and **Claude and GPT models** (`3p-weekly`, `3p-5h`) with remaining percentages, visual progress bars, and reset countdowns. Expose via Telegram `/limits` with an inline **🔄 Refresh** button, a compact quota summary line in `/status`, and CLI `npm run limits` (`--json` supported). | `#19` | Implemented |
+| `REQ-ACP-009` | Provide mobile-first **once-per-session workspace file-edit approval** directly on Telegram `session/request_permission` cards (`src/acp-daemon.mjs`, `src/policy.mjs`, `src/telegram.mjs`, `src/session-store.mjs`): append a **`🔓 Allow All Edits (This Session)`** inline button on eligible in-workspace file-edit cards (`edit_file`, `write_file`, etc.), auto-approve subsequent eligible in-workspace edits for that exact `sessionId` (persisted via `editGrantSessionId` across daemon restarts and automatically cleared on `/new`, `/project`, or session switches), while strictly enforcing fail-closed guardrails so shell commands, file deletions, outside-workspace paths, TgSync secrets, and sensitive files (`.env`, keys, `.git/config`, `hooks.json`) always prompt and never offer the session-edit button. Surface grant state in `/status` and allow instant revocation via `/mode default` or `/mode plan`. | `#21` | Implemented |
 
 ### 2.2 Security & Secret Hygiene
 
@@ -64,6 +65,7 @@ Legacy lifecycle hooks (`src/hook.mjs`) are disabled by default to guarantee zer
 
 | Version | Date | Author | Summary |
 | :--- | :--- | :--- | :--- |
+| `2.2.0` | `2026-12-05` | `meksico` | Added `REQ-ACP-009` (`#21`): mobile-first once-per-session workspace file-edit approval button (`🔓 Allow All Edits (This Session)`) on Telegram ACP permission cards, session-scoped auto-approval persisted per `sessionId` across restarts and reset on `/new`/`/project`, strict fail-closed guardrails for commands/deletions/outside-workspace/sensitive files, `/status` indicator, and instant revocation via `/mode default` / `/mode plan`. |
 | `2.1.0` | `2026-12-02` | `meksico` | Added `REQ-ACP-008` (`#19`): live Antigravity quota & limits informer (`src/limits.mjs`) via official `agy --settings statusLine` JSON hook, native zero-token Telegram `/limits` command with inline **🔄 Refresh** button, compact quota summary line in `/status`, and CLI `npm run limits` (`--json`). |
 | `2.0.0` | `2026-12-01` | `meksico` | Major architectural upgrade to **ACP-First Engine (`agy acp`)**: added `REQ-ACP-001..007` for zero-SSH Telegram-only full session lifecycle, 100% Telegram permissions (`session/request_permission`), interactive `ask_question` option buttons, compact live status streaming, full Telegram commands, photo prompts, and `systemd --user` service management. Deprecated legacy hook + `ConversationService` split-brain architecture. |
 | `1.1.1` | `2026-11-30` | `meksico` | Fixed `REQ-TWOWAY-003` runtime capture (`npm run capture-runtime`, daemon startup env capture, `projectId` backfill, live status diagnostics). |

@@ -251,6 +251,11 @@ export function formatAcpPermissionHtml({ workspaceLabel, toolCall = {}, resolut
         `❌ <b>${escapeHtml(resolution.optionName || 'Denied')}</b> at ${timeStr}\n` +
         `<b>Feedback:</b> <i>${escapeHtml(truncateText(resolution.feedback, 300))}</i>`
       );
+    } else if (resolution.sessionEditGrant) {
+      lines.push(
+        `🔓 <b>${escapeHtml(resolution.optionName || 'Allowed all workspace edits (this session)')}</b> at ${timeStr}\n` +
+        '<i>Future in-workspace edits in this session will auto-approve. Commands, deletions, sensitive &amp; external files still prompt. Run /mode default to re-lock.</i>'
+      );
     } else {
       const icon = iconForPermissionKind(resolution.optionKind, resolution.optionId);
       lines.push(`${icon} <b>${escapeHtml(resolution.optionName || resolution.optionId || 'Resolved')}</b> at ${timeStr}`);
@@ -260,7 +265,7 @@ export function formatAcpPermissionHtml({ workspaceLabel, toolCall = {}, resolut
   return lines.join('\n');
 }
 
-export function buildAcpPermissionKeyboard(requestId, options = []) {
+export function buildAcpPermissionKeyboard(requestId, options = [], { allowSessionEdits = false } = {}) {
   const list = Array.isArray(options) ? options : [];
   if (list.length === 0) return null;
 
@@ -284,6 +289,16 @@ export function buildAcpPermissionKeyboard(requestId, options = []) {
       for (const b of pair) rows.push([b]);
     }
   }
+
+  if (allowSessionEdits) {
+    rows.push([
+      {
+        text: '🔓 Allow All Edits (This Session)',
+        callback_data: `ap:${requestId}:session_edits`,
+      },
+    ]);
+  }
+
   return { inline_keyboard: rows };
 }
 

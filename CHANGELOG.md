@@ -6,6 +6,16 @@ All notable changes to **TgSync** are documented in this file following [Semanti
 
 - Optional voice-note transcription (`#18`) inside ACP sessions.
 
+## [2.2.0] — 2026-12-05
+
+### Added
+- **Once-Per-Session Workspace File Edit Approval (`REQ-ACP-009`, `#21`):**
+  - Added an inline **`🔓 Allow All Edits (This Session)`** button (`ap:<reqId>:session_edits`) directly on eligible in-workspace file-edit permission cards in Telegram (`src/telegram.mjs`, `src/acp-daemon.mjs`).
+  - Added fail-closed `evaluateSessionEditEligibility` guardrails (`src/policy.mjs`) ensuring shell commands, file deletions (`delete_file`), outside-workspace paths, TgSync secrets, and sensitive files (`.env`, keys, `.git/config`, `hooks.json`) always prompt and never offer or use the session edit grant.
+  - Auto-approves subsequent in-workspace file edits silently for the granted `sessionId` (and sweeps any concurrently queued eligible edit cards in that session), persists `editGrantSessionId` in `.state/acp_sessions.json` across daemon restarts (`src/session-store.mjs`), and automatically resets on `/new`, `/project`, or session switches.
+  - Displays `(🔓 edits unlocked this session)` in `/status` and supports instant revocation via `/mode default` or `/mode plan`.
+  - Added full unit & integration test coverage in `test/acp-daemon.test.mjs` (`49/49` tests passing).
+
 ## [2.1.0] — 2026-12-02
 
 ### Added
