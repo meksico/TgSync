@@ -1,4 +1,4 @@
-# TgSync Architecture (`v2.1.0`)
+# TgSync Architecture (`v2.2.0`)
 
 ## 1. Architectural Principles
 
@@ -55,5 +55,5 @@ Telegram User (Mobile / Desktop — No Laptop / No SSH)
 
 1. **Credentials Protection:** `.env`, `.state/`, and `config.local.json` are git-ignored and written with `0o600`/`0o700` permissions.
 2. **Sender Authorization:** `src/acp-daemon.mjs` enforces strict chat + user authorization (`TELEGRAM_ALLOWED_USER_IDS` required in groups/supergroups, exact `TELEGRAM_CHAT_ID` check in DMs) on every message, command, photo, and inline button callback.
-3. **Default Safe Mode:** New sessions start in `mode: "default"` (ask before edits and commands in Telegram); users can explicitly switch to `accept-edits` or `plan` per topic via `/mode`.
+3. **Default Safe Mode & Once-Per-Session Edit Guardrails:** New sessions start in `mode: "default"` (ask before edits and commands in Telegram). Tapping **`🔓 Allow All Edits (This Session)`** on an eligible in-workspace edit card grants silent auto-approval strictly for non-destructive, non-sensitive in-workspace edits within that exact `sessionId` (resetting on `/new`/`/project` and revocable via `/mode default` or `/mode plan`); shell commands, deletions, outside-workspace paths, TgSync secrets, and sensitive files always prompt.
 4. **Zero Split-Brain Guard:** `TGSYNC_ACP_MANAGED=1` ensures legacy hooks never intercept or silently pass ACP-managed tool calls.

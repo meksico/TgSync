@@ -1,4 +1,4 @@
-# TgSync (`v2.1.0`) — Telegram-Only Workspace for Google Antigravity (`agy`)
+# TgSync (`v2.2.0`) — Telegram-Only Workspace for Google Antigravity (`agy`)
 
 > **Docs & Delivery:** [SRS.md](SRS.md) · [ARCHITECTURE.md](ARCHITECTURE.md) · [WBS.md](WBS.md) · [CHANGELOG.md](CHANGELOG.md) · [GitHub Project Board](https://github.com/users/meksico/projects/8)
 
