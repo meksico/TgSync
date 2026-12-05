@@ -8,7 +8,7 @@ Built on **Google Antigravity's native Agent Client Protocol (`agy acp`)** with 
 
 ## Why `v2.0.0` (ACP-First)?
 
-- **100% Telegram-Only Permissions (Zero Split-Brain):** TgSync acts as the native ACP host client. Every edit, shell command, MCP call, and safety approval routes to Telegram with inline buttons (`✅ Allow`, `🔓 Allow Always`, `❌ Deny`) + reply-to-card instructions — with **no 300s hook timeout** and zero prompts leaking to an unreachable terminal.
+- **100% Telegram-Only Permissions (Zero Split-Brain) + Once-Per-Session File Edit Approval:** TgSync acts as the native ACP host client. Every edit, shell command, MCP call, and safety approval routes to Telegram with inline buttons (`✅ Allow`, `🔓 Allow All Edits (This Session)`, `❌ Deny`) + reply-to-card instructions — with **no 300s hook timeout** and zero prompts leaking to an unreachable terminal. Tapping **`🔓 Allow All Edits (This Session)`** silently approves subsequent in-workspace edits for that session while commands, deletions, outside-workspace paths, and sensitive files (`.env`, keys, `.git/config`, `hooks.json`) still prompt.
 - **Interactive Next-Action Options (`ask_question`):** Multiple-choice questions and next-action options render as clickable Telegram inline keyboards (single-select instant submit, multi-select checkboxes + Submit, multi-question stepping, and free-text replies) feeding directly back into the **same active session**.
 - **True Multi-Turn Session Continuity:** Every chat or Forum Topic stays bound to a persistent ACP `sessionId` (`.state/acp_sessions.json`) that survives daemon restarts via `session/resume`.
 - **Signal Over Noise:** Full Markdown-to-Telegram HTML replies with balanced code-fence chunking, paired with a single updating **`⏳ Working…`** compact status line (automatically cleaned up when the reply arrives) — switchable anytime via `/verbose` (`compact` / `quiet` / `verbose`).
@@ -54,7 +54,7 @@ Telegram auto-populates `/` command autocomplete when the daemon starts:
 | `/new` | Start a fresh Antigravity session in the current workspace |
 | `/cancel` | Abort an in-flight turn and cancel any pending permission cards |
 | `/model` | Inline picker for available Antigravity models |
-| `/mode` | Inline picker for permission mode (`default` / `accept-edits` / `plan`) |
+| `/mode` | Inline picker for permission mode (`default` / `accept-edits` / `plan`); selecting `default` or `plan` also revokes an active session file-edit grant |
 | `/effort` | Inline picker for thinking effort (`low` / `medium` / `high` / `xhigh`) |
 | `/verbose` | Switch tool activity display (`compact` / `quiet` / `verbose`) |
 | `/help` | Command reference |
@@ -87,6 +87,7 @@ Telegram auto-populates `/` command autocomplete when the daemon starts:
 npm run setup                 # Interactive setup wizard
 npm run daemon                # Start ACP-First Telegram host (add -- --legacy for v1 daemon)
 npm run status                # Full runtime diagnostics (Node, agy, ACP sessions, service, bot, hooks)
+npm run limits                # Live Antigravity model quotas & reset timers (add -- --json for JSON)
 npm run install-service       # Install & enable systemd --user background service (Linux)
 npm run uninstall-service     # Stop & remove systemd --user service
 npm run setup-topics          # Configure a Telegram Forum Group or Bot Threaded Mode
